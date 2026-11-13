@@ -4,3 +4,6 @@ build/
 .idea/
 *.iml
 local.properties
+
+# Local APK builds for testing on a phone (named by commit). Versioned builds are published as GitHub releases instead.
+local-builds/
