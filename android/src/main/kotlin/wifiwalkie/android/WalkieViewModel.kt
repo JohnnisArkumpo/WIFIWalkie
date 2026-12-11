@@ -1,6 +1,7 @@
 package wifiwalkie.android
 
 import android.app.Application
+import android.net.wifi.WifiManager
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
@@ -60,6 +61,11 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application),
     val state: StateFlow<State> = _state.asStateFlow()
 
     private val vibration = VibrationOutput(application)
+
+    /** Many phones drop multicast (how peers find each other) unless an app holds this while it needs it. */
+    private val multicastLock = application.getSystemService(WifiManager::class.java)
+        .createMulticastLock("wifi-walkie")
+        .apply { setReferenceCounted(false) }
     private val morse = GroupMorse()
 
     @Volatile private var session: Session? = null
@@ -129,6 +135,7 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application),
                 val transport = UdpTransport(channel)
                 // Show the call screen before starting, so an instant reply isn't overwritten.
                 _state.update { it.copy(onCall = true, name = name, peers = emptyList(), talkingPeers = emptySet(), keyingPeers = emptySet(), morseLines = emptyList(), error = null) }
+                multicastLock.acquire()
                 startPlayback()
                 startMorseTicker()
                 session = Session(transport, this@WalkieViewModel, name).also { session ->
@@ -203,6 +210,7 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application),
         // Closing sends Bye, which is network work. A plain thread, because this also runs as the view model is destroyed.
         if (closing != null) thread(name = "leave") { closing.close() }
         mixer?.close()
+        if (multicastLock.isHeld) multicastLock.release()
         mixer = null
         morse.updatePeers(emptyList())
         vibration.setStrength(0.0)

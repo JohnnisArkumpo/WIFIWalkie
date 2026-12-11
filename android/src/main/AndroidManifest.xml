@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Talking to the other device over the LAN. -->
+    <!-- Talking to the others on the channel over the local network. -->
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Reading this phone's IP address to show on the Connect screen. -->
+    <!-- Reading this phone's IP address for its join code. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Finding others on the channel automatically: many phones drop multicast unless the app holds a lock. -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
     <!-- Push-to-talk. Asked for the first time the Talk button is held. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
-    <!-- Vibrating while the other person sends the Morse signal. -->
+    <!-- Buzzing while others send Morse. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <application

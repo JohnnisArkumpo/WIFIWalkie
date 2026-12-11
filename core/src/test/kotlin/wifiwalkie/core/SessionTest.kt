@@ -2,7 +2,6 @@ package wifiwalkie.core
 
 import java.net.InetAddress
 import java.net.InetSocketAddress
-import java.net.ServerSocket
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -142,14 +141,14 @@ class SessionTest {
 
     private fun node(name: String, channel: Int = 1): Node = Node(name, channel).also { opened.add(it) }
 
-    private fun rawSender() = UdpTransport(1, freePort())
+    private fun rawSender() = UdpTransport(1, 0)
 
     private inner class Node(val name: String, channel: Int) : AutoCloseable {
-        private val port = freePort()
-        val address = InetSocketAddress(InetAddress.getLoopbackAddress(), port)
+        private val transport = UdpTransport(channel, 0)
+        val address = InetSocketAddress(InetAddress.getLoopbackAddress(), transport.localPort)
         val peers = AtomicReference<List<PeerInfo>>(emptyList())
         val events = LinkedBlockingQueue<String>()
-        val session = Session(UdpTransport(channel, port), Recorder(peers, events), name, timing = timing).also { it.start() }
+        val session = Session(transport, Recorder(peers, events), name, timing = timing).also { it.start() }
         val id get() = session.sessionId
         private var closed = false
 
@@ -193,5 +192,4 @@ class SessionTest {
         if (!condition()) fail("Condition not met within $within ms")
     }
 
-    private fun freePort() = ServerSocket(0).use { it.localPort }
 }
