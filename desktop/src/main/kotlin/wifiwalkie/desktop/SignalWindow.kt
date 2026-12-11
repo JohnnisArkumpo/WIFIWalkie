@@ -14,17 +14,21 @@ import javax.swing.JPanel
 import javax.swing.SwingUtilities
 import javax.swing.Timer
 import javax.swing.WindowConstants
+import wifiwalkie.core.PeerInfo
 import wifiwalkie.core.Session
+import wifiwalkie.core.morse.GroupMorse
 import wifiwalkie.core.morse.MorseDecoder
 import wifiwalkie.desktop.ui.MorseGuide
 import wifiwalkie.desktop.ui.MorseSignalButton
+import wifiwalkie.desktop.ui.PeerListPanel
 import wifiwalkie.desktop.ui.PressDurationGauge
 import wifiwalkie.desktop.ui.TranscriptPanel
 
 /**
- * Morse dashboard with a local press control, peer signal indicator and timing gauge.
+ * The call window: who's on the channel, your Morse key, everyone's Morse, and
+ * a status line that turns green while someone's voice is playing.
  */
-class SignalWindow(title: String) : Session.Listener {
+class SignalWindow(channel: Int, myName: String, joinCode: String?) : Session.Listener {
 
     /** Called with true when the Morse key (M or the button) goes down in this window, false when it comes up. */
     var onLocalSignal: (Boolean) -> Unit = {}
@@ -32,27 +36,34 @@ class SignalWindow(title: String) : Session.Listener {
     /** Called with true when space (push-to-talk) goes down in this window, false when it comes up. */
     var onTalk: (Boolean) -> Unit = {}
 
-    private val frame = JFrame(title)
+    private val frame = JFrame("Wi-fi Walkie: channel $channel")
     private val status = JLabel()
     private val localButton = MorseSignalButton("HOLD TO SEND", "SENDING…")
-    private val peerButton = MorseSignalButton("WAITING FOR PEER", "PEER SENDING…")
+    private val peerButton = MorseSignalButton("NOBODY SENDING", "MORSE INCOMING…")
+    private val keyingNames = JLabel(" ", JLabel.CENTER)
     private val pressGauge = PressDurationGauge()
+    private val peerList = PeerListPanel()
     private val sentTranscript = TranscriptPanel("You sent")
-    private val receivedTranscript = TranscriptPanel("They sent")
+    private val receivedTranscript = TranscriptPanel("Received")
     private val sentDecoder = MorseDecoder()
-    private val receivedDecoder = MorseDecoder()
+    private val receivedMorse = GroupMorse()
 
-    private var peerConnected = false
+    // Only touched on the Swing thread.
+    private var peers = emptyList<PeerInfo>()
+    private val talkingPeers = HashSet<Int>()
+    private val keyingPeers = HashSet<Int>()
     private var talking = false
-    private var peerTalking = false
     private var micAvailable = true
     private var sending = false
-    private var peerSending = false
     private var pressedAtNanos: Long? = null
     private var lastPressDurationMs = 0L
 
     init {
         status.border = BorderFactory.createEmptyBorder(6, 10, 6, 10)
+        val header = JLabel(
+            "<html><b>Channel $channel</b> &nbsp;·&nbsp; You: <b>${escape(myName)}</b> &nbsp;·&nbsp; " +
+                "Your join code: <b>${joinCode ?: "none (no network address)"}</b></html>",
+        ).apply { border = BorderFactory.createEmptyBorder(8, 10, 4, 10) }
 
         val transcripts = JPanel(GridLayout(1, 2, 8, 0)).apply {
             add(sentTranscript)
@@ -62,7 +73,7 @@ class SignalWindow(title: String) : Session.Listener {
             add(MorseGuide(), BorderLayout.WEST)
             add(transcripts, BorderLayout.CENTER)
         }
-        lower.preferredSize = Dimension(760, 205)
+        lower.preferredSize = Dimension(1100, 205)
 
         val localControls = JPanel(BorderLayout(12, 0)).apply {
             border = BorderFactory.createTitledBorder("Your signal")
@@ -72,11 +83,16 @@ class SignalWindow(title: String) : Session.Listener {
         val peerControls = JPanel(BorderLayout()).apply {
             border = BorderFactory.createTitledBorder("Incoming signal")
             add(peerButton, BorderLayout.CENTER)
+            add(keyingNames, BorderLayout.SOUTH)
         }
         val signalControls = JPanel(GridLayout(1, 2, 10, 0)).apply {
             add(localControls)
             add(peerControls)
-            preferredSize = Dimension(760, 235)
+            preferredSize = Dimension(860, 235)
+        }
+        val middle = JPanel(BorderLayout(10, 0)).apply {
+            add(signalControls, BorderLayout.CENTER)
+            add(peerList, BorderLayout.EAST)
         }
 
         frame.defaultCloseOperation = WindowConstants.EXIT_ON_CLOSE
@@ -84,7 +100,8 @@ class SignalWindow(title: String) : Session.Listener {
             add(lower, BorderLayout.CENTER)
             add(status, BorderLayout.SOUTH)
         }
-        frame.add(signalControls, BorderLayout.CENTER)
+        frame.add(header, BorderLayout.NORTH)
+        frame.add(middle, BorderLayout.CENTER)
         frame.add(bottom, BorderLayout.SOUTH)
         frame.pack()
         frame.setLocationRelativeTo(null)
@@ -113,28 +130,39 @@ class SignalWindow(title: String) : Session.Listener {
             } else lastPressDurationMs
             pressGauge.setElapsed(elapsed)
             sentTranscript.append(sentDecoder.update(sending))
-            receivedTranscript.append(receivedDecoder.update(peerSending))
+            if (receivedMorse.tick()) showReceived()
         }.start()
-        updateStatus()
+        refresh()
     }
 
     fun show() {
         frame.isVisible = true
     }
 
-    override fun onPeerConnectedChanged(peerId: Int, connected: Boolean) {
-        println(if (connected) "Peer connected." else "Peer lost: nothing received for ${Session.TIMEOUT_MS} ms.")
+    override fun onPeersChanged(peers: List<PeerInfo>) {
         SwingUtilities.invokeLater {
-            peerConnected = connected
-            updateStatus()
+            this.peers = peers
+            receivedMorse.updatePeers(peers)
+            val present = peers.map { it.id }.toSet()
+            talkingPeers.retainAll(present)
+            keyingPeers.retainAll(present)
+            refresh()
         }
     }
 
-    /** Shows whether the other person's voice is playing. Call from any thread. */
-    fun setPeerTalking(on: Boolean) {
+    override fun onPeerSignalChanged(peerId: Int, on: Boolean) {
         SwingUtilities.invokeLater {
-            peerTalking = on
-            updateStatus()
+            if (on) keyingPeers.add(peerId) else keyingPeers.remove(peerId)
+            if (receivedMorse.setSignal(peerId, on)) showReceived()
+            refresh()
+        }
+    }
+
+    /** Shows whether a peer's voice is playing. Call from any thread. */
+    fun setPeerTalking(peerId: Int, on: Boolean) {
+        SwingUtilities.invokeLater {
+            if (on) talkingPeers.add(peerId) else talkingPeers.remove(peerId)
+            refresh()
         }
     }
 
@@ -142,15 +170,7 @@ class SignalWindow(title: String) : Session.Listener {
     fun setMicAvailable(available: Boolean) {
         SwingUtilities.invokeLater {
             micAvailable = available
-            updateStatus()
-        }
-    }
-
-    override fun onPeerSignalChanged(peerId: Int, on: Boolean) {
-        SwingUtilities.invokeLater {
-            peerSending = on
-            peerButton.setSignalActive(on)
-            receivedTranscript.append(receivedDecoder.update(on))
+            refresh()
         }
     }
 
@@ -171,11 +191,20 @@ class SignalWindow(title: String) : Session.Listener {
         onLocalSignal(down)
     }
 
+    private fun showReceived() = receivedTranscript.setText(receivedMorse.transcript().joinToString("\n"))
+
+    private fun refresh() {
+        peerList.show(peers, talkingPeers, keyingPeers)
+        peerButton.setSignalActive(keyingPeers.isNotEmpty())
+        keyingNames.text = namesOf(keyingPeers) ?: " "
+        updateStatus()
+    }
+
     private fun updateStatus() {
-        val peer = when {
-            !peerConnected -> "waiting for the other computer…"
-            peerTalking -> "connected · TALKING"
-            else -> "connected"
+        val others = when {
+            peers.isEmpty() -> "waiting for others on this channel…"
+            talkingPeers.isNotEmpty() -> "${namesOf(talkingPeers)} TALKING"
+            else -> "${peers.size} here"
         }
         val voice = when {
             !micAvailable -> "no microphone"
@@ -183,12 +212,25 @@ class SignalWindow(title: String) : Session.Listener {
             else -> "hold SPACE to talk"
         }
         val morse = if (sending) "SENDING · hold for a dot or dash" else "hold M or the button for Morse"
-        status.text = "Peer: $peer    |    You: $voice · $morse"
-        // A green status line while the other person's voice is playing.
-        status.isOpaque = peerTalking
+        status.text = "Channel: $others    |    You: $voice · $morse"
+        // A green status line while someone's voice is playing.
+        status.isOpaque = talkingPeers.isNotEmpty()
         status.background = PEER_TALKING_COLOR
         status.repaint()
     }
+
+    /** "Alice and Bob", or null if [ids] is empty. */
+    private fun namesOf(ids: Set<Int>): String? {
+        if (ids.isEmpty()) return null
+        val names = peers.filter { it.id in ids }.map { it.name.ifBlank { "Someone" } }.sorted()
+        return when (names.size) {
+            0 -> "Someone"
+            1 -> names[0]
+            else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
+        }
+    }
+
+    private fun escape(text: String) = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
     private companion object {
         val PEER_TALKING_COLOR = Color(0xA5D6A7)

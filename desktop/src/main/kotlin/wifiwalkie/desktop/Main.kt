@@ -2,79 +2,77 @@ package wifiwalkie.desktop
 
 import java.awt.GraphicsEnvironment
 import java.net.BindException
+import java.net.Inet4Address
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.UnknownHostException
 import javax.swing.SwingUtilities
 import kotlin.system.exitProcess
+import wifiwalkie.core.AudioFlags
+import wifiwalkie.core.Channels
+import wifiwalkie.core.JoinCode
+import wifiwalkie.core.Names
+import wifiwalkie.core.PeerInfo
 import wifiwalkie.core.PushToTalk
 import wifiwalkie.core.Session
-import wifiwalkie.core.TcpTransport
 import wifiwalkie.core.UdpTransport
 
-const val DEFAULT_PORT = 5000
+const val USAGE = """Usage: wifi-walkie
 
-const val USAGE = """Usage: wifi-walkie [--port N] [--peer-port N]
-  --port N       Port this computer listens on (default $DEFAULT_PORT)
-  --peer-port N  Port the other computer listens on (default $DEFAULT_PORT)
-
-To try it on one computer, run two copies with swapped ports and use 127.0.0.1:
-  wifi-walkie --port 5000 --peer-port 5001
-  wifi-walkie --port 5001 --peer-port 5000"""
+Asks for your name and a channel (both remembered), and optionally a join code
+or the IP address of someone already on the channel."""
 
 fun main(args: Array<String>) {
-    var port = DEFAULT_PORT
-    var peerPort = DEFAULT_PORT
-    val options = args.iterator()
-    for (option in options) {
-        val value = if (options.hasNext()) options.next().toIntOrNull() else null
-        when {
-            value == null || value !in 1..65535 -> fail(USAGE)
-            option == "--port" -> port = value
-            option == "--peer-port" -> peerPort = value
-            else -> fail(USAGE)
-        }
-    }
+    if (args.isNotEmpty()) fail(USAGE)
     if (GraphicsEnvironment.isHeadless()) fail("This program needs a desktop to open its window.")
 
     println("Wi-fi Walkie")
     println("Network:  ${NetworkInfo.networkName() ?: "unknown"}")
-    println("Local IP: ${NetworkInfo.localIp() ?: "unknown"}")
+    val localIp = NetworkInfo.localIp()
+    println("Local IP: ${localIp ?: "unknown"}")
     val all = NetworkInfo.allIpv4()
     if (all.size > 1) println("          (all addresses: ${all.joinToString(", ")})")
     println()
 
-    val peer = promptPeer()
-    val useTcp = promptProtocol()
+    val name = promptName(Settings.name ?: defaultName())
+    val join = promptJoin()
+    val channel = join?.channel ?: promptChannel(Settings.channel)
+    Settings.name = name
+    Settings.channel = channel
 
+    val joinCode = (localIp?.let(InetAddress::getByName) as? Inet4Address)?.let { JoinCode.encode(it, channel) }
     val transport = try {
-        if (useTcp) TcpTransport(peer, peerPort, port) else UdpTransport(peer, peerPort, port)
+        UdpTransport(channel)
     } catch (e: BindException) {
-        fail("Port $port is already in use. Is another copy running? Pick another with --port.\n\n$USAGE")
+        fail("Port ${Channels.PORT} is already in use. Is another copy running?")
     }
 
     println()
-    println("Sending to ${peer.hostAddress}:$peerPort over ${transport.name}, listening on port $port.")
+    println("On channel $channel as $name. Your join code: ${joinCode ?: "none"}")
     println("Click the window, then hold SPACE to talk or M for Morse. Close the window or press Ctrl+C to stop.")
 
     SwingUtilities.invokeLater {
-        val window = SignalWindow("Wi-fi Walkie: ${transport.name} to ${peer.hostAddress}")
-        val audio = DesktopAudio(onPeerTalking = window::setPeerTalking)
-        val session = Session(transport, BothListeners(window, audio))
+        val window = SignalWindow(channel, name, joinCode)
+        val audio = DesktopAudio(onTalkingChanged = window::setPeerTalking)
+        val session = Session(transport, BothListeners(window, audio), name)
         val talk = audio.microphone?.let { PushToTalk(it, session::sendAudio) }
         window.setMicAvailable(talk != null)
         window.onLocalSignal = session::setLocalSignal
         window.onTalk = { talk?.setTalking(it) }
+        // Closing the window or Ctrl+C: say Bye, so everyone drops us at once.
+        Runtime.getRuntime().addShutdownHook(Thread { session.close() })
         window.show()
         audio.start()
         session.start()
+        join?.let { session.join(it.address) }
     }
 }
 
 /** Passes every [Session] event to both the window and the audio. */
 private class BothListeners(private val first: Session.Listener, private val second: Session.Listener) : Session.Listener {
-    override fun onPeerConnectedChanged(peerId: Int, connected: Boolean) {
-        first.onPeerConnectedChanged(peerId, connected)
-        second.onPeerConnectedChanged(peerId, connected)
+    override fun onPeersChanged(peers: List<PeerInfo>) {
+        first.onPeersChanged(peers)
+        second.onPeersChanged(peers)
     }
 
     override fun onPeerSignalChanged(peerId: Int, on: Boolean) {
@@ -82,32 +80,53 @@ private class BothListeners(private val first: Session.Listener, private val sec
         second.onPeerSignalChanged(peerId, on)
     }
 
-    override fun onPeerAudio(peerId: Int, sequence: Int, startOfTransmission: Boolean, pcm: ByteArray) {
-        first.onPeerAudio(peerId, sequence, startOfTransmission, pcm)
-        second.onPeerAudio(peerId, sequence, startOfTransmission, pcm)
+    override fun onPeerAudio(peerId: Int, sequence: Int, flags: AudioFlags, pcm: ByteArray) {
+        first.onPeerAudio(peerId, sequence, flags, pcm)
+        second.onPeerAudio(peerId, sequence, flags, pcm)
     }
 }
 
-private fun promptPeer(): InetAddress {
+/** Someone to say hello to, and the channel if it came from a join code. */
+private class Join(val address: InetSocketAddress, val channel: Int?)
+
+private fun defaultName(): String = try {
+    Names.clean(InetAddress.getLocalHost().hostName).ifEmpty { "Desktop" }
+} catch (e: UnknownHostException) {
+    "Desktop"
+}
+
+private fun promptName(current: String): String {
+    val text = prompt("Your name [$current]: ")
+    return Names.clean(text).ifEmpty { current }
+}
+
+/** Null to wait for others to find this computer. */
+private fun promptJoin(): Join? {
     while (true) {
-        val text = prompt("Other computer's IP: ")
-        if (text.isEmpty()) continue
-        try {
-            return InetAddress.getByName(text)
-        } catch (e: UnknownHostException) {
-            println("Couldn't find \"$text\". Enter an address like 192.168.1.20.")
+        val text = prompt("Join code or IP of someone on the channel (Enter to skip): ")
+        if (text.isEmpty()) return null
+        when (val code = JoinCode.decode(text)) {
+            is JoinCode.Result.Valid -> {
+                println("That's channel ${code.channel}, at ${code.ipv4.hostAddress}.")
+                return Join(InetSocketAddress(code.ipv4, Channels.PORT), code.channel)
+            }
+            JoinCode.Result.Typo -> println("That code has a typo. Check each letter and try again.")
+            JoinCode.Result.Invalid -> try {
+                return Join(InetSocketAddress(InetAddress.getByName(text), Channels.PORT), null)
+            } catch (e: UnknownHostException) {
+                println("\"$text\" isn't a join code (like KQM-TRB-XAZ) or an address (like 192.168.1.20).")
+            }
         }
     }
 }
 
-/** Returns true for TCP, false for UDP. */
-private fun promptProtocol(): Boolean {
+private fun promptChannel(current: Int): Int {
     while (true) {
-        when (prompt("Protocol (TCP or UDP): ").lowercase()) {
-            "tcp", "t" -> return true
-            "udp", "u" -> return false
-            else -> println("Type TCP or UDP.")
-        }
+        val text = prompt("Channel ${Channels.FIRST}-${Channels.LAST} [$current]: ")
+        if (text.isEmpty()) return current
+        val channel = text.toIntOrNull()
+        if (channel != null && Channels.isValid(channel)) return channel
+        println("Pick a channel from ${Channels.FIRST} to ${Channels.LAST}.")
     }
 }
 

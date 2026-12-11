@@ -32,6 +32,15 @@ class TranscriptPanel(title: String) : JPanel(BorderLayout(6, 6)) {
 
     private var savedText = ""
 
+    /** Replaces everything shown. */
+    fun setText(text: String) {
+        savedText = text
+        if (!hidden) {
+            transcript.text = text
+            transcript.caretPosition = transcript.document.length
+        }
+    }
+
     fun append(text: String) {
         if (text.isEmpty()) return
         savedText += text

@@ -19,17 +19,24 @@ class PushToTalkTest {
 
     private val input = FakeInput()
     private val sent = mutableListOf<String>()
-    private val talk = PushToTalk(input) { pcm, start -> sent += "${pcm[0]}${if (start) " start" else ""}" }
+    private val talk = PushToTalk(input) { pcm, flags ->
+        sent += when {
+            flags.endOfTransmission -> "end ${pcm.size}"
+            flags.startOfTransmission -> "${pcm[0]} start"
+            else -> "${pcm[0]}"
+        }
+    }
 
     @Test
-    fun `only the first frame of each press is flagged`() {
+    fun `each press is flagged at its start and end`() {
         talk.setTalking(true)
         input.speak(1); input.speak(2); input.speak(3)
         talk.setTalking(false)
         input.speak(9)   // the microphone is off, so nothing is sent
         talk.setTalking(true)
         input.speak(4); input.speak(5)
-        assertEquals(listOf("1 start", "2", "3", "4 start", "5"), sent)
+        talk.setTalking(false)
+        assertEquals(listOf("1 start", "2", "3", "end 0", "4 start", "5", "end 0"), sent)
     }
 
     @Test
@@ -43,6 +50,7 @@ class PushToTalkTest {
         talk.setTalking(false)
         talk.setTalking(false)
         assertFalse(talk.talking)
+        assertEquals(listOf("1 start", "2", "end 0"), sent)
     }
 
     @Test

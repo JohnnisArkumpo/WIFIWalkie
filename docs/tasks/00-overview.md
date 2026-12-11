@@ -10,7 +10,7 @@ The Morse test program on `main` works: two computers on a LAN, hold space on on
 | D | [D-morse-decoder.md](D-morse-decoder.md) | Turn on/off timings into letters on screen | Small |
 | E | [E-network-testing.md](E-network-testing.md) | Find out what works on the campus network | Small, no coding |
 | F | [F-rtp-lite.md](F-rtp-lite.md) | RTP Lite: audio timing fields and the adaptive playback buffer | Large |
-| G | *Document not written yet* | Group calls: a playback buffer per sender, mixing, and getting packets to several peers | Medium |
+| G | [G-group-calls.md](G-group-calls.md) | Group calls: channels, discovery, a playback buffer per sender and mixing | Large |
 
 **Who's on what** is in the README's Team Responsibility table. Unassigned tasks go to whoever has time. E is the most urgent of those, because its results decide whether we need a relay server. G starts only after A and F are done.
 
@@ -40,6 +40,8 @@ D and E: no dependencies, start any time
 ## Shared contracts
 
 These are the interfaces more than one task depends on. **Don't change them without telling the team first**, because someone else is coding against them.
+
+> **Updated by Task G (group calls).** The contracts below are the 1:1 versions, kept as history. Group calls changed `Message` (names, `Peers`, `Ping`/`Pong`, `AudioFlags`, the encrypted envelope), `Transport` (sends to a list of addresses; TCP removed), `Session` (a peer list instead of one peer) and replaced `AudioPlayback` with `AudioMixer`. The current versions are in [G-group-calls.md](G-group-calls.md) and [DESIGN.md](../../DESIGN.md).
 
 ### `Message` (core, created in A-1, replaces `SignalMessage`)
 
