@@ -46,6 +46,10 @@ class PlayoutBuffer(
     private var playing = false
     private var talking = false
     private var lastPlayedMs = 0L
+    /** The end-of-transmission marker's sequence: nothing follows it. */
+    private var endSequence: Int? = null
+    /** Everything before the marker has played, so the talking light can go off without the hangover. */
+    private var finished = false
 
     /** A frame arrived from the network. */
     @Synchronized
@@ -61,6 +65,8 @@ class PlayoutBuffer(
             // Keep any later frames of this transmission that overtook its first one.
             waiting.headMap(sequence).clear()
             nextSequence = sequence
+            endSequence = null
+            finished = false
             if (playFromMs == null || playing) {
                 playFromMs = arrivalMs + config.initialDelayMs
                 playing = false
@@ -76,7 +82,21 @@ class PlayoutBuffer(
         }
     }
 
-    /** The next 20 ms to play, or null for silence. Called once per frame by [AudioPlayback]. */
+    /**
+     * The sender released Talk: no frame follows [sequence] (the marker's own
+     * sequence). Once everything before it has played, the talking light goes
+     * off at once instead of after the hangover. If the marker is lost, the
+     * hangover and the 200 ms gap rule still end the transmission.
+     */
+    @Synchronized
+    fun endOfTransmission(sequence: Int, arrivalMs: Long) {
+        lastArrivalMs = arrivalMs
+        if (playFromMs == null) return                    // nothing is playing or waiting to
+        if (playing && sequence < nextSequence) return     // from a transmission that's already over
+        endSequence = sequence
+    }
+
+    /** The next 20 ms to play, or null for silence. Called once per frame by [AudioMixer]. */
     fun pop(nowMs: Long): ByteArray? {
         var talkingChanged: Boolean? = null
         val frame = synchronized(this) {
@@ -85,15 +105,24 @@ class PlayoutBuffer(
             if (!playing && startAt != null && (nowMs >= startAt || waiting.size > initialFrames)) playing = true
 
             val frame = if (playing) waiting.remove(nextSequence++) else null
+            val end = endSequence
+            if (playing && end != null && nextSequence >= end) {
+                // The last frame before the marker has played: this transmission is over.
+                playing = false
+                playFromMs = null
+                endSequence = null
+                finished = true
+            }
             if (frame != null) {
                 lastPlayedMs = nowMs
                 if (!talking) {
                     talking = true
                     talkingChanged = true
                 }
-            } else if (talking && nowMs - lastPlayedMs >= config.talkingHangoverMs) {
+            } else if (talking && (finished || nowMs - lastPlayedMs >= config.talkingHangoverMs)) {
                 talking = false
                 talkingChanged = false
+                finished = false
             }
 
             // The sender has gone quiet and everything has played: wait for the next transmission.
@@ -115,6 +144,8 @@ class PlayoutBuffer(
             lastArrivalMs = null
             playFromMs = null
             playing = false
+            endSequence = null
+            finished = false
             talking.also { talking = false }
         }
         if (wasTalking) onTalkingChanged(false)

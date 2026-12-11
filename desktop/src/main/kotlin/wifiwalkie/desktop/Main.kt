@@ -44,9 +44,9 @@ fun main(args: Array<String>) {
 
     SwingUtilities.invokeLater {
         val window = SignalWindow("Wi-fi Walkie: channel $CHANNEL")
-        val audio = DesktopAudio(onPeerTalking = window::setPeerTalking)
+        val audio = DesktopAudio { _, talking -> window.setPeerTalking(talking) }
         val session = Session(transport, BothListeners(window, audio), InetAddress.getLocalHost().hostName)
-        val talk = audio.microphone?.let { mic -> PushToTalk(mic) { pcm, start -> session.sendAudio(pcm, AudioFlags(start)) } }
+        val talk = audio.microphone?.let { PushToTalk(it, session::sendAudio) }
         window.setMicAvailable(talk != null)
         window.onLocalSignal = session::setLocalSignal
         window.onTalk = { talk?.setTalking(it) }

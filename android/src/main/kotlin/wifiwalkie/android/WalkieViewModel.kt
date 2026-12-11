@@ -14,10 +14,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import wifiwalkie.core.AudioFlags
-import wifiwalkie.core.AudioPlayback
+import wifiwalkie.core.AudioMixer
 import wifiwalkie.core.Channels
 import wifiwalkie.core.PeerInfo
-import wifiwalkie.core.PlayoutBuffer
 import wifiwalkie.core.PushToTalk
 import wifiwalkie.core.Session
 import wifiwalkie.core.UdpTransport
@@ -45,8 +44,7 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application),
     private val vibration = VibrationOutput(application)
 
     @Volatile private var session: Session? = null
-    @Volatile private var buffer: PlayoutBuffer? = null
-    @Volatile private var playback: AudioPlayback? = null
+    @Volatile private var mixer: AudioMixer? = null
     private var pushToTalk: PushToTalk? = null
     private var connecting = false
 
@@ -78,12 +76,10 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application),
         }
     }
 
-    /** Received audio goes through a playout buffer to the loudspeaker. Without a speaker, Morse still works. */
+    /** Everyone's audio is mixed into the loudspeaker. Without a speaker, Morse still works. */
     private fun startPlayback() {
-        val newBuffer = PlayoutBuffer { talking -> _state.update { it.copy(peerTalking = talking) } }
         try {
-            playback = AudioPlayback(AndroidAudioOutput(), newBuffer).also { it.start() }
-            buffer = newBuffer
+            mixer =AudioMixer(AndroidAudioOutput()) { _, talking -> _state.update { it.copy(peerTalking = talking) } }.also { it.start() }
         } catch (e: Exception) {
             _state.update { it.copy(error = "Couldn't open the speaker: ${e.message}") }
         }
@@ -99,7 +95,7 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application),
         val session = session ?: return
         if (on && pushToTalk == null) {
             pushToTalk = try {
-                PushToTalk(AndroidAudioInput(getApplication())) { pcm, start -> session.sendAudio(pcm, AudioFlags(start)) }
+                PushToTalk(AndroidAudioInput(getApplication()), session::sendAudio)
             } catch (e: Exception) {
                 _state.update { it.copy(error = "Couldn't open the microphone: ${e.message}") }
                 return
@@ -115,15 +111,14 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application),
         pushToTalk = null
         session?.close()
         session = null
-        playback?.close()
-        playback = null
-        buffer = null
+        mixer?.close()
+        mixer = null
         vibration.setOn(false)
         _state.value = State()
     }
 
     override fun onPeersChanged(peers: List<PeerInfo>) {
-        if (peers.isEmpty()) buffer?.reset()
+        mixer?.retainPeers(peers.map { it.id }.toSet())
         _state.update { it.copy(peerConnected = peers.isNotEmpty()) }
     }
 
@@ -133,8 +128,7 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application),
     }
 
     override fun onPeerAudio(peerId: Int, sequence: Int, flags: AudioFlags, pcm: ByteArray) {
-        // The same clock AudioPlayback uses.
-        buffer?.push(sequence, flags.startOfTransmission, pcm, System.nanoTime() / 1_000_000)
+        mixer?.push(peerId, sequence, flags, pcm)
     }
 
     override fun onCleared() = disconnect()

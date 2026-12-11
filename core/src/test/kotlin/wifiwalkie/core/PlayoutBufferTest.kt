@@ -8,7 +8,7 @@ import kotlin.test.assertTrue
 class PlayoutBufferTest {
 
     /** One frame arriving from the network. */
-    private data class Arrival(val atMs: Long, val sequence: Int, val start: Boolean = false)
+    private data class Arrival(val atMs: Long, val sequence: Int, val start: Boolean = false, val end: Boolean = false)
 
     /** What one call to pop returned: the frame's sequence, or null for silence. */
     private data class Played(val atMs: Long, val sequence: Int?)
@@ -19,7 +19,7 @@ class PlayoutBufferTest {
         talkingEvents += clock to it
     }
 
-    /** Feeds [arrivals] in and pops every 20 ms from time 0 to [untilMs], like AudioPlayback does. */
+    /** Feeds [arrivals] in and pops every 20 ms from time 0 to [untilMs], like AudioMixer does. */
     private fun run(arrivals: List<Arrival>, untilMs: Long): List<Played> {
         val pending = arrivals.sortedBy { it.atMs }.toMutableList()
         val played = mutableListOf<Played>()
@@ -27,7 +27,7 @@ class PlayoutBufferTest {
             clock = t
             while (pending.isNotEmpty() && pending.first().atMs <= t) {
                 val a = pending.removeAt(0)
-                buffer.push(a.sequence, a.start, frameOf(a.sequence), a.atMs)
+                if (a.end) buffer.endOfTransmission(a.sequence, a.atMs) else buffer.push(a.sequence, a.start, frameOf(a.sequence), a.atMs)
             }
             played += Played(t, buffer.pop(t)?.let(::sequenceOf))
         }
@@ -118,6 +118,35 @@ class PlayoutBufferTest {
         val played = run(transmission(1, 10), untilMs = 1000)
         val lastPlayed = played.firstPlayOf(10)
         assertEquals(listOf(200L to true, lastPlayed + 160 to false), talkingEvents)
+    }
+
+    @Test
+    fun `the end marker turns the light off right after the last frame`() {
+        val played = run(transmission(1, 10) + Arrival(200, 11, end = true), untilMs = 1000)
+        assertEquals((1..10).toList(), played.sequences())
+        assertEquals(listOf(200L to true, played.firstPlayOf(10) + 20 to false), talkingEvents)
+    }
+
+    @Test
+    fun `an end marker that overtakes the last frames still lets them play`() {
+        val arrivals = transmission(1, 8) + Arrival(170, 11, end = true) + Arrival(175, 9) + Arrival(178, 10)
+        val played = run(arrivals, untilMs = 1000)
+        assertEquals((1..10).toList(), played.sequences())
+        assertEquals(listOf(200L to true, played.firstPlayOf(10) + 20 to false), talkingEvents)
+    }
+
+    @Test
+    fun `a transmission after an end marker plays normally`() {
+        val arrivals = transmission(1, 10) + Arrival(200, 11, end = true) + transmission(500, 10, startMs = 600)
+        val played = run(arrivals, untilMs = 2000)
+        assertEquals((1..10) + (500..509), played.sequences())
+        assertEquals(800, played.firstPlayOf(500))
+    }
+
+    @Test
+    fun `a stray end marker with nothing playing is ignored`() {
+        val played = run(listOf(Arrival(0, 5, end = true)) + transmission(1, 5, startMs = 300), untilMs = 1000)
+        assertEquals((1..5).toList(), played.sequences())
     }
 
     @Test
