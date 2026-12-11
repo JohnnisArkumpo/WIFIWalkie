@@ -10,7 +10,7 @@ The Morse test program on `main` works: two computers on a LAN, hold space on on
 | D | [D-morse-decoder.md](D-morse-decoder.md) | Turn on/off timings into letters on screen | Small |
 | E | [E-network-testing.md](E-network-testing.md) | Find out what works on the campus network | Small, no coding |
 | F | [F-rtp-lite.md](F-rtp-lite.md) | RTP Lite: audio timing fields and the adaptive playback buffer | Large |
-| G | *Document not written yet* | Group calls: a playback buffer per sender, mixing, and getting packets to several peers | Medium |
+| G | [G-group-calls.md](G-group-calls.md) | Group calls: channels, discovery, a playback buffer per sender and mixing | Large |
 
 **Who's on what** is in the README's Team Responsibility table. Unassigned tasks go to whoever has time. E is the most urgent of those, because its results decide whether we need a relay server. G starts only after A and F are done.
 
