@@ -50,7 +50,7 @@ class Session(
     private var offRepeatsLeft = 0
 
     @Volatile private var localOn = false
-    @Volatile private var localName = name
+    @Volatile private var localName = Names.clean(name)
 
     private class Peer(val id: Int, var address: InetSocketAddress) {
         var name = ""
@@ -108,7 +108,7 @@ class Session(
 
     /** Changes the name everyone sees, telling them at once. */
     fun setName(name: String) {
-        localName = name
+        localName = Names.clean(name)
         later(::sendHello)
     }
 
