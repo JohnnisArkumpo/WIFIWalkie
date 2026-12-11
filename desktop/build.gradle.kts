@@ -5,6 +5,9 @@ plugins {
     application
 }
 
+// Names the download, such as wifi-walkie-0.2.0.zip. Keep it the same as the Android versionName.
+version = "0.2.0"
+
 kotlin {
     jvmToolchain(25)
     // Built with JDK 25 but runs on any Java 17 or newer, however it's started.
