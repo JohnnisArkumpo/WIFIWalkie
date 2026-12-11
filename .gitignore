@@ -7,3 +7,6 @@ local.properties
 
 # Local APK builds for testing on a phone (named by commit). Versioned builds are published as GitHub releases instead.
 local-builds/
+
+# Compiled output from the VS Code Java extension.
+bin/
