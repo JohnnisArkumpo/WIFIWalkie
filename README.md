@@ -19,8 +19,15 @@ Gradle 9
 
 See [DESIGN.md](DESIGN.md) for the full design.
 
+## How It Works
+Like a walkie-talkie: everyone on the same Wi-Fi who picks the same **channel** (1 to 48) hears everyone else. Each device lists who's on the channel, who's talking, and each one's ping. Several people can talk at once and their voices are mixed, or you can turn on **one talker at a time** to hear only whoever started first.
+
+Devices on the same channel usually find each other by themselves. If a network blocks that, one person reads out their **join code** (like `KQM-TRB-XAZ`, shown on their screen) and the other types it in. The code holds their address and channel, and everyone else is then found through them.
+
+Channels keep groups apart (each channel's traffic is encrypted with its own key), but they aren't private: anyone with the app could listen on every channel.
+
 ## Running the Desktop Program
-A desktop program that links two computers on the same network. Hold space to talk (push-to-talk), or hold M (or the button) to send a Morse signal, which turns the other window white and decodes into letters.
+Hold space to talk (push-to-talk), or hold M (or the button) to send Morse, which decodes into letters labeled by sender.
 
 You only need Java 17 or newer installed. The first run downloads JDK 25 and Kotlin automatically, so it takes a few minutes.
 
@@ -30,26 +37,19 @@ You only need Java 17 or newer installed. The first run downloads JDK 25 and Kot
 ```
 
 1. The program prints this computer's network name and IP.
-2. Enter the other computer's IP, then choose TCP or UDP. Both computers must choose the same one.
-3. Click the window, then hold space to talk or M for Morse. Close the window or press Ctrl+C to stop.
+2. Enter your name, then optionally a join code or someone's IP (press Enter to skip), then a channel. Your name and channel are remembered for next time.
+3. Click the window, then hold space to talk or M for Morse. Close the window or press Ctrl+C to leave.
 
-**Use headphones** when both computers are in the same room, or one computer's speaker feeds back into the other's microphone. A computer without a microphone or speaker still runs: it prints a warning, and Morse still works.
+**Use headphones** when two devices are in the same room, or one's speaker feeds back into the other's microphone. A computer without a microphone or speaker still runs: it prints a warning, and Morse still works.
 
-Both computers use port 5000. If they can't connect:
-* Make sure your firewall allows port 5000 for both TCP and UDP. Windows will ask the first time.
-* Campus Wi-Fi may block computers from reaching each other. Try a phone hotspot.
-
-To try it on one computer, run two copies with swapped ports and enter `127.0.0.1` as the IP:
-
-```
-./gradlew -q --console=plain :desktop:run --args="--port 5000 --peer-port 5001"
-./gradlew -q --console=plain :desktop:run --args="--port 5001 --peer-port 5000"
-```
+Every device uses UDP port 31771, so run one copy per computer. If others don't show up:
+* Make sure your firewall allows the program (or UDP port 31771). Windows asks the first time.
+* Try a join code. Campus Wi-Fi may block automatic discovery, or block devices from reaching each other at all; a phone hotspot avoids both.
 
 To run the tests: `./gradlew test`
 
 ## Running on Android
-The Android app needs Android 13 or newer. It connects to the desktop program (or another phone) the same way: same Wi-Fi, port 5000, and both sides choosing the same protocol. Hold the green button to talk (it asks for the microphone the first time), or the blue button for Morse. The other side's voice plays through the loudspeaker, and the screen turns white and the phone vibrates while they send Morse.
+The Android app needs Android 13 or newer, and works with the desktop program and other phones. Pick your name and channel, then tap **Go to channel** (or type a join code first). Hold the green button to talk (it asks for the microphone the first time), or the blue button for Morse. Voices play through the loudspeaker. While anyone sends Morse the screen turns white and the phone buzzes, more strongly the more people are keying. **Leave** (or Back) leaves the channel.
 
 Building it needs the Android SDK (installed with Android Studio). Gradle finds it through `sdk.dir` in `local.properties` or the `ANDROID_HOME` variable. Without it, the build skips the app and still builds the desktop program.
 
@@ -59,7 +59,7 @@ To install on a phone plugged in by USB with USB debugging on:
 ./gradlew :android:installDebug
 ```
 
-Open **Wi-fi Walkie** on the phone, enter the other device's IP, and tap Connect. The emulator can't receive connections from other computers, so use a real phone.
+The emulator sits behind its own private network, so other devices can't find it; use a real phone.
 
 ## Software Features
 

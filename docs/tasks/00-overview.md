@@ -41,6 +41,8 @@ D and E: no dependencies, start any time
 
 These are the interfaces more than one task depends on. **Don't change them without telling the team first**, because someone else is coding against them.
 
+> **Updated by Task G (group calls).** The contracts below are the 1:1 versions, kept as history. Group calls changed `Message` (names, `Peers`, `Ping`/`Pong`, `AudioFlags`, the encrypted envelope), `Transport` (sends to a list of addresses; TCP removed), `Session` (a peer list instead of one peer) and replaced `AudioPlayback` with `AudioMixer`. The current versions are in [G-group-calls.md](G-group-calls.md) and [DESIGN.md](../../DESIGN.md).
+
 ### `Message` (core, created in A-1, replaces `SignalMessage`)
 
 ```kotlin

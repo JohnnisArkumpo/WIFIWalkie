@@ -144,12 +144,12 @@ data class SessionTiming(
 ```kotlin
 interface Transport : Closeable {
     fun start(onMessage: (Message, from: InetSocketAddress) -> Unit)
-    fun send(message: Message, to: List<InetSocketAddress>)   // encrypted once, sent to each
+    fun send(message: Message, to: Collection<InetSocketAddress>)   // encrypted once, sent to each
     fun announce(message: Message)                             // multicast; no-op until Part 4
 }
 ```
 
-`UdpTransport(port, channel)` implements it, with the envelope inside. `TcpTransport` is deleted.
+`UdpTransport(channel, port = 31771, multicast = true)` implements it, with the envelope inside. `TcpTransport` is deleted. Tests pass port 0 and read `localPort`.
 
 ### Where each message goes
 
@@ -203,7 +203,8 @@ class AudioMixer(
     onTalkingChanged: (peerId: Int, talking: Boolean) -> Unit = { _, _ -> },
 ) : Closeable {
     fun push(peerId: Int, sequence: Int, flags: AudioFlags, pcm: ByteArray)   // creates the peer's buffer on first use
-    fun removePeer(peerId: Int)
+    fun retainPeers(peerIds: Set<Int>)       // drops the buffers of peers who left
+    val anyoneTalking: Boolean               // for disabling Talk in one-talker mode
     var oneTalkerAtATime: Boolean
     fun start()
     override fun close()
@@ -220,7 +221,7 @@ class AudioMixer(
 
 ## Part 6: Desktop and Android
 
-Both stay thin wrappers around `core`.
+Both stay thin wrappers around `core`. Morse by sender and the buzz strength live in core's `GroupMorse`, and `Names` keeps names within 24 characters and the 64-byte wire limit.
 
 **Desktop.**
 - The console asks for **name** and **channel** (both remembered with `java.util.prefs`; press Enter to keep), then an optional **join code or IP**.
