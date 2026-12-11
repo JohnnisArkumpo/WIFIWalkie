@@ -75,7 +75,7 @@ class Session(
         val frame = pcm.copyOf()
         worker.execute {
             audioSequence++
-            transport.send(Message.AudioFrame(sessionId, audioSequence, startOfTransmission, frame))
+            transport.send(Message.AudioFrame(sessionId, audioSequence, AudioFlags(startOfTransmission), frame))
         }
     }
 
@@ -122,8 +122,8 @@ class Session(
                     }
                 }
                 is Message.AudioFrame ->
-                    listener.onPeerAudio(current.sessionId, message.sequence, message.startOfTransmission, message.pcm)
-                is Message.Hello, is Message.Bye -> {}
+                    listener.onPeerAudio(current.sessionId, message.sequence, message.flags.startOfTransmission, message.pcm)
+                else -> {}
             }
         }
     }
