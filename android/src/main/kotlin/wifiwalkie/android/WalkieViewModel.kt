@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.io.IOException
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.UnknownHostException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -12,11 +13,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import wifiwalkie.core.AudioFlags
 import wifiwalkie.core.AudioPlayback
+import wifiwalkie.core.Channels
+import wifiwalkie.core.PeerInfo
 import wifiwalkie.core.PlayoutBuffer
 import wifiwalkie.core.PushToTalk
 import wifiwalkie.core.Session
-import wifiwalkie.core.TcpTransport
 import wifiwalkie.core.UdpTransport
 
 /**
@@ -50,22 +53,25 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application),
     /** This phone's IP address, for the Connect screen. */
     fun localIp(): String? = AndroidNetworkInfo.localIp(getApplication())
 
-    fun connect(peerIp: String, useTcp: Boolean) {
+    fun connect(peerIp: String) {
         if (session != null || connecting) return
         connecting = true
         // Looking up the address and opening the port are network work, which Android forbids on the main thread.
         viewModelScope.launch(Dispatchers.IO) {
             try {
                 val peer = InetAddress.getByName(peerIp.trim())
-                val transport = if (useTcp) TcpTransport(peer, PORT, PORT) else UdpTransport(peer, PORT, PORT)
+                val transport = UdpTransport(CHANNEL)
                 // Show the signal screen before starting, so an instant reply from the peer isn't overwritten.
                 _state.value = State(connected = true)
                 startPlayback()
-                session = Session(transport, this@WalkieViewModel).also { it.start() }
+                session = Session(transport, this@WalkieViewModel, android.os.Build.MODEL).also {
+                    it.start()
+                    it.join(InetSocketAddress(peer, Channels.PORT))
+                }
             } catch (e: UnknownHostException) {
                 _state.value = State(error = "Couldn't find \"$peerIp\". Enter an address like 192.168.1.20.")
             } catch (e: IOException) {
-                _state.value = State(error = "Couldn't open port $PORT: ${e.message}")
+                _state.value = State(error = "Couldn't open port ${Channels.PORT}: ${e.message}")
             } finally {
                 launch(Dispatchers.Main) { connecting = false }
             }
@@ -93,7 +99,7 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application),
         val session = session ?: return
         if (on && pushToTalk == null) {
             pushToTalk = try {
-                PushToTalk(AndroidAudioInput(getApplication()), session::sendAudio)
+                PushToTalk(AndroidAudioInput(getApplication())) { pcm, start -> session.sendAudio(pcm, AudioFlags(start)) }
             } catch (e: Exception) {
                 _state.update { it.copy(error = "Couldn't open the microphone: ${e.message}") }
                 return
@@ -116,9 +122,9 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application),
         _state.value = State()
     }
 
-    override fun onPeerConnectedChanged(peerId: Int, connected: Boolean) {
-        buffer?.reset()
-        _state.update { it.copy(peerConnected = connected) }
+    override fun onPeersChanged(peers: List<PeerInfo>) {
+        if (peers.isEmpty()) buffer?.reset()
+        _state.update { it.copy(peerConnected = peers.isNotEmpty()) }
     }
 
     override fun onPeerSignalChanged(peerId: Int, on: Boolean) {
@@ -126,15 +132,15 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application),
         vibration.setOn(on)
     }
 
-    override fun onPeerAudio(peerId: Int, sequence: Int, startOfTransmission: Boolean, pcm: ByteArray) {
+    override fun onPeerAudio(peerId: Int, sequence: Int, flags: AudioFlags, pcm: ByteArray) {
         // The same clock AudioPlayback uses.
-        buffer?.push(sequence, startOfTransmission, pcm, System.nanoTime() / 1_000_000)
+        buffer?.push(sequence, flags.startOfTransmission, pcm, System.nanoTime() / 1_000_000)
     }
 
     override fun onCleared() = disconnect()
 
     private companion object {
-        /** The same port as the desktop program, on both sides. */
-        const val PORT = 5000
+        /** Until the channel picker arrives. */
+        const val CHANNEL = 1
     }
 }

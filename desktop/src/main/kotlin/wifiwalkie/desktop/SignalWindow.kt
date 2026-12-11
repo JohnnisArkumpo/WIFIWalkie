@@ -14,6 +14,7 @@ import javax.swing.JPanel
 import javax.swing.SwingUtilities
 import javax.swing.Timer
 import javax.swing.WindowConstants
+import wifiwalkie.core.PeerInfo
 import wifiwalkie.core.Session
 import wifiwalkie.core.morse.MorseDecoder
 import wifiwalkie.desktop.ui.MorseGuide
@@ -122,10 +123,9 @@ class SignalWindow(title: String) : Session.Listener {
         frame.isVisible = true
     }
 
-    override fun onPeerConnectedChanged(peerId: Int, connected: Boolean) {
-        println(if (connected) "Peer connected." else "Peer lost: nothing received for ${Session.TIMEOUT_MS} ms.")
+    override fun onPeersChanged(peers: List<PeerInfo>) {
         SwingUtilities.invokeLater {
-            peerConnected = connected
+            peerConnected = peers.isNotEmpty()
             updateStatus()
         }
     }

@@ -1,8 +1,10 @@
 package wifiwalkie.desktop
 
 import java.io.Closeable
+import wifiwalkie.core.AudioFlags
 import wifiwalkie.core.AudioInput
 import wifiwalkie.core.AudioPlayback
+import wifiwalkie.core.PeerInfo
 import wifiwalkie.core.PlayoutBuffer
 import wifiwalkie.core.Session
 
@@ -27,12 +29,12 @@ class DesktopAudio(onPeerTalking: (Boolean) -> Unit) : Session.Listener, Closeab
         playback?.start()
     }
 
-    override fun onPeerConnectedChanged(peerId: Int, connected: Boolean) = buffer.reset()
+    override fun onPeersChanged(peers: List<PeerInfo>) {
+        if (peers.isEmpty()) buffer.reset()
+    }
 
-    override fun onPeerSignalChanged(peerId: Int, on: Boolean) {}
-
-    override fun onPeerAudio(peerId: Int, sequence: Int, startOfTransmission: Boolean, pcm: ByteArray) {
-        buffer.push(sequence, startOfTransmission, pcm, System.nanoTime() / 1_000_000)
+    override fun onPeerAudio(peerId: Int, sequence: Int, flags: AudioFlags, pcm: ByteArray) {
+        buffer.push(sequence, flags.startOfTransmission, pcm, System.nanoTime() / 1_000_000)
     }
 
     override fun close() {

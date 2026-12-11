@@ -65,9 +65,8 @@ fun WalkieApp(viewModel: WalkieViewModel = viewModel()) {
 }
 
 @Composable
-fun ConnectScreen(localIp: String?, error: String?, onConnect: (peerIp: String, useTcp: Boolean) -> Unit) {
+fun ConnectScreen(localIp: String?, error: String?, onConnect: (peerIp: String) -> Unit) {
     var peerIp by rememberSaveable { mutableStateOf("") }
-    var useTcp by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(24.dp),
@@ -83,15 +82,7 @@ fun ConnectScreen(localIp: String?, error: String?, onConnect: (peerIp: String, 
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
             modifier = Modifier.fillMaxWidth(),
         )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            RadioButton(selected = !useTcp, onClick = { useTcp = false })
-            Text("UDP")
-            Spacer(Modifier.padding(horizontal = 12.dp))
-            RadioButton(selected = useTcp, onClick = { useTcp = true })
-            Text("TCP")
-        }
-        Text("Both devices must choose the same one. Port 5000.", style = MaterialTheme.typography.bodySmall)
-        Button(onClick = { onConnect(peerIp, useTcp) }, enabled = peerIp.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = { onConnect(peerIp) }, enabled = peerIp.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
             Text("Connect")
         }
         if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
