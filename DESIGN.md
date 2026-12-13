@@ -13,7 +13,7 @@ Wi-fi Walkie is push-to-talk communication between devices on the same network, 
 | 5 | **Group calls** (Task G) | Any number of devices on one of 48 channels find each other and hear each other. Built; see [docs/tasks/G-group-calls.md](docs/tasks/G-group-calls.md). |
 | 6 | **Beyond the LAN** | Test across campus. If direct connections are blocked, add a relay server. |
 
-Stretch goals, in no fixed order: screen-off mode using the volume keys, real security (key exchange), "repeat that", and an iOS port. LAN auto-discovery, channel encryption and a one-talker (half-duplex) listening mode came with Task G.
+Stretch goals, in no fixed order: screen-off mode using the volume keys, real security (key exchange), "repeat that", and an iOS port. LAN auto-discovery, channel encryption and a half-duplex listening mode came with Task G and 0.3.0.
 
 ## Decisions for milestone 1
 
@@ -60,7 +60,7 @@ In `AudioFrame`'s flags, bit 0 marks the first frame of a push-to-talk press and
 
 There's no host. Every device runs the same `Session` rules:
 
-- **Discovery.** `Hello` goes to the multicast group `239.255.77.77:31771` on every network the device is on, so devices on the same channel appear by themselves. Where multicast is blocked, a **join code** (below) or a typed IP gives one address to say `Hello` to, and gossip finds the rest.
+- **Discovery.** `Hello` goes to the multicast group `239.255.77.77:31771` and to the broadcast address of every network the device is on, so devices on the same channel appear by themselves. The networks are looked up again every 5 s, because a phone's Wi-Fi can drop or roam. Some networks (including the campus Wi-Fi) block both between devices; there a **join code** (below) gives one address to say `Hello` to, and gossip finds the rest.
 - **Here or gone.** A peer is listed once we hear any packet from it ourselves, and removed after 5 s of silence, or at once on its `Bye` (its session ID is then ignored for 5 s, so late packets can't bring it back).
 - **Gossip.** `Peers` lists only the peers we hear directly. A gossiped peer is just a candidate we say `Hello` to; it's listed only when it answers us. Gossip never keeps anyone alive or overrides an address we heard ourselves.
 - **Ping.** The round trip is measured on the pinger's own clock; clocks are never compared between devices.
@@ -78,7 +78,7 @@ Each device's list is eventually right: within about a second of a change where 
 - **`Transport`** / **`UdpTransport`**: sends a message to a list of addresses (encrypted once), announces to the multicast group, and reports each message with the address it came from.
 - **`Session`**: the peer list and the rules above. It reports `onPeersChanged` (a full snapshot: names, addresses, pings), `onPeerSignalChanged` and `onPeerAudio` to a listener, and sends the local Morse signal and audio to everyone.
 - **`Channels`**, **`JoinCode`**, **`Names`**: the 48 channels and port 31771, join codes, and keeping names within 24 characters and the wire limit.
-- **`MorseDecoder`** and **`GroupMorse`**: Morse timing into letters; `GroupMorse` keeps one decoder per sender, their current message (cleared when they start again after 10 s of quiet) and history, and who's muted.
+- **`MorseDecoder`** and **`GroupMorse`**: Morse timing into letters; `GroupMorse` keeps one decoder per sender, their current message (cleared when they start again after 5 s of quiet) and history, and who's muted.
 - **`Walkie`**: the whole walkie-talkie behind both apps: the connection (joining, switching channels, disconnecting), the speaker and microphone, Morse and the beep. The apps only draw its `WalkieState` and pass on button presses.
 
 ### Audio
@@ -88,8 +88,8 @@ The audio format everywhere is 16 kHz, mono, 16-bit PCM, in 20 ms frames of 640 
 - **`AudioInput` / `AudioOutput`** (core): the microphone and speaker interfaces. Desktop implements them with Java Sound (`JavaSoundInput`, `JavaSoundOutput`); Android with `AudioRecord` and `AudioTrack`.
 - **`PushToTalk`** (core): starts and stops the microphone and sends each frame with `Session.sendAudio`, flagging the first frame of each press and sending an empty end frame on release.
 - **`PlayoutBuffer`** (core): smooths out one sender's uneven network timing. Each transmission waits 200 ms before playing, then plays frames in sequence order; duplicates and frames whose turn has passed are dropped, and a missing frame plays as silence. If more than 400 ms piles up after a stall, it skips ahead. Its talking light follows what's actually playing, and goes off right after the last frame when the end frame arrives.
-- **`AudioMixer`** (core): one `PlayoutBuffer` per peer, added together and clamped every 20 ms on an output-paced thread. With **one talker at a time** on (a local setting with no network effect), only the first peer to start talking is heard until they finish; a tie goes to the lower session ID.
-- **The Morse beep** (core, in `AudioMixer`): a 700 Hz tone mixed into the speaker. Its volume is the share of unmuted peers keying; your own keying plays it at full volume.
+- **`AudioMixer`** (core): one `PlayoutBuffer` per peer, added together and clamped every 20 ms on an output-paced thread. In **half duplex** (a local setting with no network effect), it plays nothing while you transmit, like a real walkie; voices that overlap are always mixed.
+- **`BeepPlayer`** (core): the 700 Hz Morse beep, on its own low-latency speaker output in 5 ms slices so it keeps pace with the lights (the voice output keeps a longer cushion). Its volume is the share of unmuted peers keying; your own keying plays it at full volume, and in half duplex others' beeps are silent while you transmit.
 - **`Beeper`** (planned): the transmission beeps.
 
 ## Changes from the original plan

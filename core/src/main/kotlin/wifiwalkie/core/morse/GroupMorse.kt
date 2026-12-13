@@ -103,6 +103,6 @@ class GroupMorse(
 
     companion object {
         /** Quiet for this long, then keying again, starts a fresh message. */
-        const val RESET_AFTER_MS = 10_000L
+        const val RESET_AFTER_MS = 5_000L
     }
 }
