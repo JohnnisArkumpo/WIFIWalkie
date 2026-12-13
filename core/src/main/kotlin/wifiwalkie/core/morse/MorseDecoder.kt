@@ -44,7 +44,7 @@ class MorseDecoder(private val unitMs: Long = DEFAULT_UNIT_MS) {
     private fun flushGaps(nowMs: Long, output: StringBuilder) {
         val quiet = nowMs - lastMarkAt
         if (pattern.isNotEmpty() && quiet >= unitMs * 3 && !letterEmitted) {
-            output.append(decode(pattern.toString()) ?: '�')
+            output.append(decode(pattern.toString()) ?: UNKNOWN)
             pattern = StringBuilder()
             letterEmitted = true
         }
@@ -60,6 +60,9 @@ class MorseDecoder(private val unitMs: Long = DEFAULT_UNIT_MS) {
         const val DEFAULT_UNIT_MS = 180L
         /** A press this many units or longer is a dash; anything shorter is a dot. */
         const val DASH_THRESHOLD_UNITS = 2
+
+        /** Shown for a pattern that isn't a letter. Morse has no tilde, so it can't be mistaken for one. */
+        const val UNKNOWN = '~'
         private val MORSE = mapOf(
             ".-" to 'A', "-..." to 'B', "-.-." to 'C', "-.." to 'D', "." to 'E', "..-." to 'F',
             "--." to 'G', "...." to 'H', ".." to 'I', ".---" to 'J', "-.-" to 'K', ".-.." to 'L',

@@ -3,9 +3,11 @@ package wifiwalkie.core
 import java.io.Closeable
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.concurrent.thread
+import kotlin.math.PI
+import kotlin.math.sin
 
 /**
- * Plays everyone's audio through one speaker. Each peer gets its own
+ * Plays everyone's audio, and the Morse beep, through one speaker. Each peer gets its own
  * [PlayoutBuffer]; every 20 ms the mixer takes the next frame from each and adds
  * them together. [AudioOutput.write] blocking is what paces the loop.
  *
@@ -24,6 +26,13 @@ class AudioMixer(
 ) : Closeable {
 
     @Volatile var oneTalkerAtATime = false
+
+    /** How loud the Morse beep is, from 0 (silent) to 1. Set it whenever anyone's key goes up or down. */
+    @Volatile var toneVolume = 0.0
+
+    // Only touched on the mixing thread.
+    private var lastToneVolume = 0.0
+    private var tonePhase = 0.0
 
     private val buffers = ConcurrentHashMap<Int, PlayoutBuffer>()
     private val talking: MutableSet<Int> = ConcurrentHashMap.newKeySet()
@@ -76,7 +85,8 @@ class AudioMixer(
             floor = null
             frames
         }
-        if (heard.isEmpty()) return null
+        val targetTone = toneVolume.coerceIn(0.0, 1.0)
+        if (heard.isEmpty() && targetTone == 0.0 && lastToneVolume == 0.0) return null
 
         val mixed = IntArray(AudioSpec.SAMPLES_PER_FRAME)
         for ((_, frame) in heard) {
@@ -84,6 +94,7 @@ class AudioMixer(
                 mixed[i] += (frame[2 * i].toInt() and 0xFF) or (frame[2 * i + 1].toInt() shl 8)
             }
         }
+        addTone(mixed, targetTone)
         val out = ByteArray(AudioSpec.FRAME_BYTES)
         for (i in mixed.indices) {
             val sample = mixed[i].coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
@@ -91,6 +102,22 @@ class AudioMixer(
             out[2 * i + 1] = (sample shr 8).toByte()
         }
         return out
+    }
+
+    /**
+     * Adds the Morse beep, sliding its volume from the last frame's to [target]
+     * across this frame so it never clicks. The wave carries on from frame to frame.
+     */
+    private fun addTone(mixed: IntArray, target: Double) {
+        val start = lastToneVolume
+        if (start == 0.0 && target == 0.0) return
+        for (i in mixed.indices) {
+            val volume = start + (target - start) * (i + 1) / mixed.size
+            mixed[i] += (sin(tonePhase) * TONE_PEAK * volume).toInt()
+            tonePhase += TONE_STEP
+        }
+        tonePhase %= 2 * PI
+        lastToneVolume = target
     }
 
     fun start() {
@@ -112,6 +139,11 @@ class AudioMixer(
 
     private companion object {
         val SILENCE = ByteArray(AudioSpec.FRAME_BYTES)
+
+        /** The beep's pitch, close to a classic Morse sidetone. */
+        const val TONE_HZ = 700.0
+        const val TONE_PEAK = 6000.0
+        const val TONE_STEP = 2 * PI * TONE_HZ / AudioSpec.SAMPLE_RATE
 
         /** The clock push and mix share. */
         fun nowMs() = System.nanoTime() / 1_000_000

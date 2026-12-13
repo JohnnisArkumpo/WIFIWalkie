@@ -5,6 +5,7 @@ import java.awt.Window
 import java.awt.event.KeyEvent
 import java.awt.event.WindowAdapter
 import java.awt.event.WindowEvent
+import javax.swing.SwingUtilities
 import javax.swing.Timer
 
 /**
@@ -23,6 +24,10 @@ class KeyHoldInput(window: Window, private val keyCode: Int, private val onChang
     init {
         KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher { event ->
             if (event.keyCode != keyCode) return@addKeyEventDispatcher false
+            // Only in this window, so typing the key in a dialog still types it.
+            if (SwingUtilities.getWindowAncestor(event.component) !== window && event.component !== window) {
+                return@addKeyEventDispatcher false
+            }
             when (event.id) {
                 KeyEvent.KEY_PRESSED -> {
                     releaseTimer.stop()

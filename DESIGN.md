@@ -78,7 +78,8 @@ Each device's list is eventually right: within about a second of a change where 
 - **`Transport`** / **`UdpTransport`**: sends a message to a list of addresses (encrypted once), announces to the multicast group, and reports each message with the address it came from.
 - **`Session`**: the peer list and the rules above. It reports `onPeersChanged` (a full snapshot: names, addresses, pings), `onPeerSignalChanged` and `onPeerAudio` to a listener, and sends the local Morse signal and audio to everyone.
 - **`Channels`**, **`JoinCode`**, **`Names`**: the 48 channels and port 31771, join codes, and keeping names within 24 characters and the wire limit.
-- **`MorseDecoder`** and **`GroupMorse`**: Morse timing into letters; `GroupMorse` keeps one decoder per sender, a transcript labeled by sender ("Alice: SOS"), and the phone's buzz strength (the share of peers keying).
+- **`MorseDecoder`** and **`GroupMorse`**: Morse timing into letters; `GroupMorse` keeps one decoder per sender, their current message (cleared when they start again after 10 s of quiet) and history, and who's muted.
+- **`Walkie`**: the whole walkie-talkie behind both apps: the connection (joining, switching channels, disconnecting), the speaker and microphone, Morse and the beep. The apps only draw its `WalkieState` and pass on button presses.
 
 ### Audio
 
@@ -88,7 +89,7 @@ The audio format everywhere is 16 kHz, mono, 16-bit PCM, in 20 ms frames of 640 
 - **`PushToTalk`** (core): starts and stops the microphone and sends each frame with `Session.sendAudio`, flagging the first frame of each press and sending an empty end frame on release.
 - **`PlayoutBuffer`** (core): smooths out one sender's uneven network timing. Each transmission waits 200 ms before playing, then plays frames in sequence order; duplicates and frames whose turn has passed are dropped, and a missing frame plays as silence. If more than 400 ms piles up after a stall, it skips ahead. Its talking light follows what's actually playing, and goes off right after the last frame when the end frame arrives.
 - **`AudioMixer`** (core): one `PlayoutBuffer` per peer, added together and clamped every 20 ms on an output-paced thread. With **one talker at a time** on (a local setting with no network effect), only the first peer to start talking is heard until they finish; a tie goes to the lower session ID.
-- **`DesktopAudio`** (desktop): opens the devices and the mixer. A missing microphone or speaker turns that half off with a warning.
+- **The Morse beep** (core, in `AudioMixer`): a 700 Hz tone mixed into the speaker. Its volume is the share of unmuted peers keying; your own keying plays it at full volume.
 - **`Beeper`** (planned): the transmission beeps.
 
 ## Changes from the original plan
@@ -109,8 +110,8 @@ A Gradle project with one module per platform. The `core` module never imports S
 
 ```
 core/       Message, ChannelCipher, UdpTransport, Session, JoinCode, PushToTalk, PlayoutBuffer, AudioMixer, morse/
-desktop/    Main.kt (the name, join and channel prompts), Settings, SignalWindow, ui/ (PeerListPanel and others), KeyHoldInput, JavaSound, DesktopAudio
-android/    the Android app (Android 13+): MainActivity, WalkieViewModel, Screens, AndroidSettings, AndroidAudio, VibrationOutput, AndroidNetworkInfo
+desktop/    Main.kt, Settings, WalkieWindow, ui/ (PeerCard, MorseGuide), KeyHoldInput, JavaSound
+android/    the Android app (Android 13+): MainActivity, WalkieViewModel, Screens, AndroidSettings, AndroidAudio, AndroidNetworkInfo
 ```
 
 To run the desktop program, use `./gradlew -q --console=plain :desktop:run` (more detail in the README).

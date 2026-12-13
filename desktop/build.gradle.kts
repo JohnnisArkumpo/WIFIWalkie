@@ -6,7 +6,7 @@ plugins {
 }
 
 // Names the download, such as wifi-walkie-0.2.0.zip. Keep it the same as the Android versionName.
-version = "0.2.0"
+version = "0.2.1"
 
 kotlin {
     jvmToolchain(25)
@@ -23,6 +23,7 @@ java {
 
 dependencies {
     implementation(project(":core"))
+    implementation("com.formdev:flatlaf:3.7.2")   // the modern Swing look, in its dark theme
 }
 
 application {

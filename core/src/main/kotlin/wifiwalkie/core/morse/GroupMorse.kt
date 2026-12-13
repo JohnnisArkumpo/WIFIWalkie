@@ -1,82 +1,108 @@
 package wifiwalkie.core.morse
 
-import wifiwalkie.core.PeerInfo
-
 /**
- * Morse from everyone on the channel: each sender gets their own [MorseDecoder],
- * and the decoded letters go into one transcript labeled by sender, such as
- * "Alice: SOS". Consecutive letters from the same sender share a line.
+ * Morse from everyone on the channel, decoded separately for each sender.
+ *
+ * Each sender has a current message, shown on their card. When they start
+ * keying again after [resetAfterMs] of quiet, the current message moves into
+ * their history and a fresh one begins. Muting a sender only silences their
+ * beep in [beepVolume]; their letters are still decoded.
  *
  * Call [setSignal] on every change of a peer's signal, and [tick] often (every
  * few tens of milliseconds) so letter and word gaps are noticed. Safe from any thread.
  */
-class GroupMorse(private val unitMs: Long = MorseDecoder.DEFAULT_UNIT_MS, private val maxLines: Int = 200) {
-
+class GroupMorse(
+    private val unitMs: Long = MorseDecoder.DEFAULT_UNIT_MS,
+    private val resetAfterMs: Long = RESET_AFTER_MS,
+) {
     private class Sender(val decoder: MorseDecoder) {
         var on = false
+        var lastChangeMs: Long? = null
+        val current = StringBuilder()
+        val history = ArrayList<String>()
     }
 
-    private class Line(val peerId: Int, val text: StringBuilder)
+    private val senders = HashMap<Int, Sender>()
+    private val muted = HashSet<Int>()
 
-    private val senders = LinkedHashMap<Int, Sender>()
-    private val names = HashMap<Int, String>()   // kept after a peer leaves, so old lines keep their label
-    private val lines = ArrayList<Line>()
-
-    /** How many peers are holding their key down right now. */
-    @get:Synchronized
-    val keyingCount: Int
-        get() = senders.values.count { it.on }
-
-    /** Returns true if the transcript changed. */
+    /** Returns true if what's shown for [peerId] changed. */
     @Synchronized
     fun setSignal(peerId: Int, on: Boolean, nowMs: Long = System.currentTimeMillis()): Boolean {
         val sender = senders.getOrPut(peerId) { Sender(MorseDecoder(unitMs)) }
+        if (on == sender.on) return false
+        // Anything still pending from before this press belongs to the old message.
+        var changed = append(sender, sender.decoder.update(on, nowMs))
+        val last = sender.lastChangeMs
+        if (on && last != null && nowMs - last >= resetAfterMs && sender.current.isNotBlank()) {
+            sender.history.add(sender.current.toString().trim())
+            sender.current.clear()
+            changed = true
+        }
         sender.on = on
-        return add(peerId, sender.decoder.update(on, nowMs))
-    }
-
-    /** Notices letter and word gaps. Returns true if the transcript changed. */
-    @Synchronized
-    fun tick(nowMs: Long = System.currentTimeMillis()): Boolean {
-        var changed = false
-        for ((id, sender) in senders) changed = add(id, sender.decoder.update(sender.on, nowMs)) || changed
+        sender.lastChangeMs = nowMs
         return changed
     }
 
-    /** Keeps names current, and forgets the decoders of peers who left. */
+    /** Notices letter and word gaps. Returns true if anything shown changed. */
     @Synchronized
-    fun updatePeers(peers: List<PeerInfo>) {
-        for (peer in peers) names[peer.id] = peer.name
-        val present = peers.map { it.id }.toSet()
-        senders.keys.retainAll(present)
+    fun tick(nowMs: Long = System.currentTimeMillis()): Boolean {
+        var changed = false
+        for (sender in senders.values) changed = append(sender, sender.decoder.update(sender.on, nowMs)) || changed
+        return changed
     }
 
-    /** The transcript, one line per run of letters from one sender. */
+    /** Forgets peers who left. */
     @Synchronized
-    fun transcript(): List<String> = lines.map { "${label(it.peerId)}: ${it.text.trimEnd()}" }
+    fun retainPeers(peerIds: Set<Int>) {
+        senders.keys.retainAll(peerIds)
+        muted.retainAll(peerIds)
+    }
+
+    /** The current message from [peerId], or "" if there's none. */
+    @Synchronized
+    fun text(peerId: Int): String = senders[peerId]?.current?.toString()?.trimEnd() ?: ""
+
+    /** Everything [peerId] has sent since they joined, oldest first, including the current message. */
+    @Synchronized
+    fun history(peerId: Int): List<String> {
+        val sender = senders[peerId] ?: return emptyList()
+        val current = sender.current.toString().trim()
+        return if (current.isEmpty()) sender.history.toList() else sender.history + current
+    }
+
+    @Synchronized
+    fun isKeying(peerId: Int): Boolean = senders[peerId]?.on == true
+
+    @Synchronized
+    fun isMuted(peerId: Int): Boolean = peerId in muted
+
+    @Synchronized
+    fun setMuted(peerId: Int, mute: Boolean) {
+        if (mute) muted.add(peerId) else muted.remove(peerId)
+    }
 
     /**
-     * How strongly a phone should buzz: the share of [connectedPeers] keying right
-     * now, from 0 (nobody) to 1 (everyone).
+     * How loud other people's Morse beep should be: the share of unmuted peers in
+     * [peerIds] keying right now, from 0 (nobody) to 1 (all of them).
      */
-    fun buzzStrength(connectedPeers: Int): Double =
-        if (connectedPeers <= 0) 0.0 else (keyingCount.toDouble() / connectedPeers).coerceIn(0.0, 1.0)
+    @Synchronized
+    fun beepVolume(peerIds: Collection<Int>): Double {
+        val unmuted = peerIds.filter { it !in muted }
+        if (unmuted.isEmpty()) return 0.0
+        return unmuted.count { senders[it]?.on == true }.toDouble() / unmuted.size
+    }
 
     // Call while holding `this`.
-    private fun add(peerId: Int, text: String): Boolean {
-        if (text.isEmpty()) return false
-        val last = lines.lastOrNull()
-        if (last != null && last.peerId == peerId) {
-            last.text.append(text)
-            return true
-        }
-        // A new line never starts with a word gap.
-        val trimmed = text.trimStart()
-        if (trimmed.isEmpty()) return false
-        lines.add(Line(peerId, StringBuilder(trimmed)))
-        if (lines.size > maxLines) lines.removeAt(0)
+    private fun append(sender: Sender, text: String): Boolean {
+        // A message never starts with a word gap.
+        val added = if (sender.current.isEmpty()) text.trimStart() else text
+        if (added.isEmpty()) return false
+        sender.current.append(added)
         return true
     }
 
-    private fun label(peerId: Int) = names[peerId]?.ifBlank { null } ?: "Someone"
+    companion object {
+        /** Quiet for this long, then keying again, starts a fresh message. */
+        const val RESET_AFTER_MS = 10_000L
+    }
 }
