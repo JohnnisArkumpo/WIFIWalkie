@@ -5,8 +5,10 @@ import java.awt.GraphicsEnvironment
 import java.net.Inet4Address
 import java.net.InetAddress
 import javax.swing.SwingUtilities
+import javax.swing.UIManager
 import kotlin.system.exitProcess
 import wifiwalkie.core.Walkie
+import wifiwalkie.desktop.ui.Look
 
 fun main(args: Array<String>) {
     if (args.isNotEmpty()) fail("Usage: wifi-walkie (no options)")
@@ -16,6 +18,8 @@ fun main(args: Array<String>) {
     // FlatLaf's optional native helper triggers a warning on newer Java; the look is the same without it.
     System.setProperty("flatlaf.useNativeLibrary", "false")
     FlatDarkLaf.setup()
+    // The same small corner as the phone, on every button and field.
+    for (key in listOf("Button.arc", "Component.arc", "TextComponent.arc", "CheckBox.arc")) UIManager.put(key, Look.CORNER)
     val walkie = Walkie(
         settings = Settings,
         openSpeaker = { JavaSoundOutput() },

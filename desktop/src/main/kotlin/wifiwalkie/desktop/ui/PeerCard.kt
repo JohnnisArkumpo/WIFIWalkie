@@ -2,6 +2,7 @@ package wifiwalkie.desktop.ui
 
 import java.awt.BorderLayout
 import java.awt.Color
+import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.Font
 import java.awt.Graphics
@@ -19,70 +20,86 @@ import wifiwalkie.core.PeerView
 
 /**
  * One peer: a talking light, their name (lit while they key Morse), their current
- * Morse message, a muted mark and their ping.
+ * Morse, a muted mark and their ping.
  *
- * A click calls [onOpen] (the Morse history); holding the button down for half a
- * second, or a right-click, calls [onToggleMute].
+ * Clicking their Morse opens its history, if they've sent any. Holding the
+ * mouse down for half a second anywhere on the card, or right-clicking, mutes
+ * or unmutes their beep.
  */
-class PeerCard(peer: PeerView, onOpen: () -> Unit, onToggleMute: () -> Unit) : JPanel(BorderLayout(10, 0)) {
+class PeerCard(peer: PeerView, onOpenHistory: () -> Unit, onToggleMute: () -> Unit) : JPanel(BorderLayout(10, 0)) {
     init {
+        background = Look.BACKGROUND
         border = BorderFactory.createCompoundBorder(
-            BorderFactory.createMatteBorder(0, 0, 1, 0, Color(0x44, 0x44, 0x44)),
-            BorderFactory.createEmptyBorder(8, 8, 8, 8),
+            BorderFactory.createMatteBorder(0, 0, 1, 0, Look.LINE),
+            BorderFactory.createEmptyBorder(10, Look.GAP, 10, Look.GAP),
         )
-        maximumSize = Dimension(Int.MAX_VALUE, 44)
+        maximumSize = Dimension(Int.MAX_VALUE, 46)
         alignmentX = LEFT_ALIGNMENT
 
         val light = JLabel(if (peer.talking) "●" else "○").apply {
-            foreground = if (peer.talking) TALKING else Color.GRAY
+            foreground = if (peer.talking) Look.TALKING_LIGHT else Look.MUTED
         }
         val name = JLabel(peer.name.ifBlank { "…" }).apply {
             font = font.deriveFont(Font.BOLD, 14f)
             isOpaque = peer.keying
-            background = KEYING
-            foreground = if (peer.keying) Color.WHITE else Color(0xE6, 0xE6, 0xE6)
+            background = Look.MORSE
+            foreground = Color.WHITE
             border = BorderFactory.createEmptyBorder(2, 6, 2, 6)
         }
-        val left = JPanel(BorderLayout(6, 0)).apply {
+        val left = JPanel(BorderLayout(8, 0)).apply {
             isOpaque = false
             add(light, BorderLayout.WEST)
             add(name, BorderLayout.CENTER)
         }
         val details = listOfNotNull(if (peer.muted) "muted" else null, peer.pingMs?.let { "$it ms" })
-        val right = JLabel(details.joinToString("  ·  ")).apply { foreground = Color.GRAY }
+        val right = JLabel(details.joinToString("  ·  ")).apply { foreground = Look.MUTED }
 
+        val morse = NewestTextLabel(
+            text = peer.morse.ifEmpty { if (peer.hasMorseHistory) "history ›" else "" },
+            placeholder = peer.morse.isEmpty(),
+        )
         add(left, BorderLayout.WEST)
-        add(NewestTextLabel(peer.morse), BorderLayout.CENTER)
+        add(morse, BorderLayout.CENTER)
         add(right, BorderLayout.EAST)
-        toolTipText = "Click for Morse history · hold or right-click to ${if (peer.muted) "unmute" else "mute"} their beep"
 
-        val clicks = object : MouseAdapter() {
-            private var longPressed = false
-            private val holdTimer = Timer(LONG_PRESS_MS) {
-                longPressed = true
-                onToggleMute()
-            }.apply { isRepeats = false }
+        val muteHint = "Hold or right-click to ${if (peer.muted) "unmute" else "mute"} their beep"
+        toolTipText = muteHint
+        addMouseListener(PressHandler(onClick = null, onHold = onToggleMute))
+        // Their Morse is the only place a click opens the history, and only if there's history to open.
+        morse.addMouseListener(PressHandler(onClick = if (peer.hasMorseHistory) onOpenHistory else null, onHold = onToggleMute))
+        if (peer.hasMorseHistory) {
+            morse.cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+            morse.toolTipText = "Click for their Morse history · $muteHint"
+        }
+    }
 
-            override fun mousePressed(event: MouseEvent) {
-                longPressed = false
-                if (SwingUtilities.isLeftMouseButton(event)) holdTimer.restart()
-            }
+    /** A click calls [onClick] (if any); holding for half a second or right-clicking calls [onHold]. */
+    private class PressHandler(private val onClick: (() -> Unit)?, private val onHold: () -> Unit) : MouseAdapter() {
+        private var held = false
+        private val holdTimer = Timer(LONG_PRESS_MS) {
+            held = true
+            onHold()
+        }.apply { isRepeats = false }
 
-            override fun mouseReleased(event: MouseEvent) {
-                holdTimer.stop()
-                when {
-                    SwingUtilities.isRightMouseButton(event) -> onToggleMute()
-                    SwingUtilities.isLeftMouseButton(event) && !longPressed && contains(event.point) -> onOpen()
-                }
+        override fun mousePressed(event: MouseEvent) {
+            held = false
+            if (SwingUtilities.isLeftMouseButton(event)) holdTimer.restart()
+        }
+
+        override fun mouseReleased(event: MouseEvent) {
+            holdTimer.stop()
+            val inside = event.component.contains(event.point)
+            when {
+                SwingUtilities.isRightMouseButton(event) -> onHold()
+                SwingUtilities.isLeftMouseButton(event) && !held && inside -> onClick?.invoke()
             }
         }
-        addMouseListener(clicks)
     }
 
     /** One line of text that, when too long, shows its newest end with "…" on the left. */
-    private class NewestTextLabel(private val text: String) : JComponent() {
+    private class NewestTextLabel(private val text: String, private val placeholder: Boolean) : JComponent() {
         init {
-            font = Font(Font.MONOSPACED, Font.PLAIN, 14)
+            font = Font(Font.MONOSPACED, Font.PLAIN, if (placeholder) 12 else 15)
             preferredSize = Dimension(60, 20)
         }
 
@@ -91,7 +108,7 @@ class PeerCard(peer: PeerView, onOpen: () -> Unit, onToggleMute: () -> Unit) : J
             val g = graphics as Graphics2D
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
             g.font = font
-            g.color = Color(0x64, 0xB5, 0xF6)
+            g.color = if (placeholder) Look.MUTED else Look.MORSE_TEXT
             val metrics = g.fontMetrics
             var shown = text
             if (metrics.stringWidth(shown) > width) {
@@ -105,7 +122,5 @@ class PeerCard(peer: PeerView, onOpen: () -> Unit, onToggleMute: () -> Unit) : J
 
     private companion object {
         const val LONG_PRESS_MS = 500
-        val TALKING = Color(0x66, 0xBB, 0x6A)
-        val KEYING = Color(0x15, 0x65, 0xC0)
     }
 }

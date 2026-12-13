@@ -160,6 +160,8 @@ class WalkieTest {
         eventually { !b.state.peers.single().keying }
         eventually(within = 2000) { b.state.peers.single().morse == "E" }
         assertEquals(listOf("E"), b.morseHistory(b.state.peers.single().id))
+        assertTrue(b.state.peers.single().hasMorseHistory)
+        assertFalse(a.state.peers.single().hasMorseHistory)
 
         val aliceId = b.state.peers.single().id
         b.toggleMute(aliceId)

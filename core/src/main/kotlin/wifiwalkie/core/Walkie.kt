@@ -27,6 +27,8 @@ data class PeerView(
     val keying: Boolean,
     /** Their current Morse message, cleared when they start again after a long pause. */
     val morse: String,
+    /** They've sent some Morse since joining, so their history can be opened. */
+    val hasMorseHistory: Boolean,
     /** Their beep is muted; their Morse is still shown. */
     val muted: Boolean,
 )
@@ -416,6 +418,7 @@ class Walkie(
                     talking = peer.id in talkingPeers,
                     keying = morse.isKeying(peer.id),
                     morse = morse.text(peer.id),
+                    hasMorseHistory = morse.history(peer.id).isNotEmpty(),
                     muted = morse.isMuted(peer.id),
                 )
             },
