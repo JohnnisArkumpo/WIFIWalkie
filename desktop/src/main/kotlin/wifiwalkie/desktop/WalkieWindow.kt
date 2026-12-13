@@ -8,6 +8,8 @@ import java.awt.Cursor
 import java.awt.Dimension
 import java.awt.FlowLayout
 import java.awt.Font
+import java.awt.Toolkit
+import java.awt.datatransfer.StringSelection
 import java.awt.event.KeyEvent
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
@@ -28,6 +30,7 @@ import javax.swing.JTextField
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 import javax.swing.WindowConstants
+import javax.swing.text.AbstractDocument
 import wifiwalkie.core.Channels
 import wifiwalkie.core.JoinCode
 import wifiwalkie.core.Names
@@ -306,27 +309,54 @@ class WalkieWindow(private val walkie: Walkie) {
 
     private fun showJoinCode() {
         val dialog = JDialog(frame, "Join Code", true)
-        val mine = JTextField(state.joinCode ?: "none (no network address)").apply {
+        // Plain text, not a box. Clicking it highlights the whole code and copies it.
+        val code = state.joinCode
+        val copied = JLabel(if (code != null) "Click to copy" else " ").apply { foreground = Look.MUTED }
+        val mine = JTextField(code ?: "none (no network address)").apply {
             isEditable = false
-            font = Font(Font.MONOSPACED, Font.BOLD, 22)
-            horizontalAlignment = JTextField.CENTER
-        }
-        val theirs = JTextField(14).apply { font = Font(Font.MONOSPACED, Font.PLAIN, 18) }
-        val message = JLabel(" ").apply { foreground = Look.ERROR }
-        val submit = {
-            when (walkie.join(theirs.text)) {
-                is JoinCode.Result.Valid -> dialog.dispose()
-                JoinCode.Result.Typo -> message.text = "That code has a typo. Check each letter."
-                JoinCode.Result.Invalid -> message.text = "That isn't a join code (like KQM-TRB-XAZ)."
+            border = null
+            isOpaque = false
+            putClientProperty("JComponent.focusWidth", 0)
+            font = Font(Font.MONOSPACED, Font.BOLD, 26)
+            if (code != null) {
+                cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
+                addMouseListener(object : MouseAdapter() {
+                    override fun mouseReleased(event: MouseEvent) {
+                        requestFocusInWindow()
+                        selectAll()
+                        Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(code), null)
+                        copied.text = "Copied"
+                    }
+                })
             }
         }
-        val join = control("Join") { submit() }
+        val theirs = JTextField(14).apply {
+            font = Font(Font.MONOSPACED, Font.PLAIN, 18)
+            putClientProperty("JTextField.placeholderText", "9 letters")
+        }
+        val message = JLabel(" ").apply { foreground = Look.ERROR }
+        val complete = { JoinCode.lettersOf(theirs.text).length == JoinCode.LETTERS }
+        val submit = {
+            if (complete()) {
+                when (walkie.join(theirs.text)) {
+                    is JoinCode.Result.Valid -> dialog.dispose()
+                    JoinCode.Result.Typo -> message.text = "That code has a typo. Check each letter."
+                    JoinCode.Result.Invalid -> message.text = "That isn't a join code."
+                }
+            }
+        }
+        val join = control("Join") { submit() }.apply { isEnabled = false }
+        (theirs.document as AbstractDocument).documentFilter = JoinCodeTyping(theirs) {
+            join.isEnabled = complete()
+            message.text = " "
+        }
         theirs.addActionListener { submit() }
         val content = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             border = BorderFactory.createEmptyBorder(14, 16, 14, 16)
             add(JLabel("Your join code for channel ${state.channel}:"))
             add(mine)
+            add(copied)
             add(Box.createVerticalStrut(14))
             add(JLabel("Have someone else's code? Enter it to join them:"))
             add(JPanel(FlowLayout(FlowLayout.LEFT, 0, 4)).apply { add(theirs); add(Box.createHorizontalStrut(8)); add(join) })

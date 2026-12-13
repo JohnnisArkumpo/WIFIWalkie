@@ -34,6 +34,19 @@ class JoinCodeTest {
     }
 
     @Test
+    fun typingKeepsOnlyLettersAndAddsTheDashes() {
+        assertEquals("", JoinCode.formatTyped(JoinCode.lettersOf("")))
+        assertEquals("KQ", JoinCode.formatTyped(JoinCode.lettersOf("kq")))
+        assertEquals("KQM", JoinCode.formatTyped(JoinCode.lettersOf("KQM-")))
+        assertEquals("KQM-T", JoinCode.formatTyped(JoinCode.lettersOf("kqm t")))
+        assertEquals("KQM-TRB-XAZ", JoinCode.formatTyped(JoinCode.lettersOf("kqm-trb-xaz-extra 123")))
+        assertEquals("ABCDEFGHI", JoinCode.lettersOf("a1b2c3-d e.f/g h i j"))
+        // A pasted code, with or without dashes, decodes the same once formatted.
+        val code = JoinCode.encode(ip("10.48.78.64"), 5)
+        assertEquals(JoinCode.decode(code), JoinCode.decode(JoinCode.formatTyped(JoinCode.lettersOf(code.replace("-", "").lowercase()))))
+    }
+
+    @Test
     fun catchesEverySingleWrongLetter() {
         val code = JoinCode.encode(ip("10.48.79.218"), 7).replace("-", "")
         for (position in code.indices) {

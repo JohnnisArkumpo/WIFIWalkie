@@ -23,9 +23,11 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -53,10 +55,14 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -474,8 +480,18 @@ private fun RenameDialog(current: String, onSave: (String) -> Unit, onDismiss: (
 
 @Composable
 private fun JoinCodeDialog(state: WalkieState, onJoin: (String) -> JoinCode.Result, onDismiss: () -> Unit) {
-    var code by rememberSaveable { mutableStateOf("") }
+    // Only the letters are kept; the dashes are drawn in as you type, and the cursor stays at the end.
+    var letters by rememberSaveable { mutableStateOf("") }
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
+    val shown = JoinCode.formatTyped(letters)
+    val complete = letters.length == JoinCode.LETTERS
+    val submit = {
+        when (onJoin(letters)) {
+            is JoinCode.Result.Valid -> onDismiss()
+            JoinCode.Result.Typo -> problem = "That code has a typo. Check each letter."
+            JoinCode.Result.Invalid -> problem = "That isn't a join code."
+        }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = Look.corner,
@@ -486,25 +502,29 @@ private fun JoinCodeDialog(state: WalkieState, onJoin: (String) -> JoinCode.Resu
                 Text(state.joinCode ?: "none (not on a network)", fontFamily = FontFamily.Monospace, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text("Have someone else's code? Enter it to join them:")
                 OutlinedTextField(
-                    value = code,
-                    onValueChange = { code = it; problem = null },
-                    placeholder = { Text("KQM-TRB-XAZ") },
+                    value = TextFieldValue(shown, TextRange(shown.length)),
+                    onValueChange = { typed ->
+                        letters = JoinCode.lettersOf(typed.text)
+                        problem = null
+                    },
+                    placeholder = { Text("9 letters") },
                     singleLine = true,
                     shape = Look.corner,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 20.sp),
+                    keyboardOptions = KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        autoCorrectEnabled = false,
+                        keyboardType = KeyboardType.Ascii,
+                        imeAction = ImeAction.Go,
+                    ),
+                    keyboardActions = KeyboardActions(onGo = { if (complete) submit() }),
                     isError = problem != null,
                     supportingText = problem?.let { message -> { Text(message) } },
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = {
-                when (onJoin(code)) {
-                    is JoinCode.Result.Valid -> onDismiss()
-                    JoinCode.Result.Typo -> problem = "That code has a typo. Check each letter."
-                    JoinCode.Result.Invalid -> problem = "That isn't a join code."
-                }
-            }, enabled = code.isNotBlank(), shape = Look.corner) { Text("Join") }
+            TextButton(onClick = { submit() }, enabled = complete, shape = Look.corner) { Text("Join") }
         },
         dismissButton = { TextButton(onClick = onDismiss, shape = Look.corner) { Text("Close") } },
     )
