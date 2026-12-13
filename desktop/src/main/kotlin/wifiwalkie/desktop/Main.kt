@@ -7,6 +7,8 @@ import java.net.InetAddress
 import javax.swing.SwingUtilities
 import javax.swing.UIManager
 import kotlin.system.exitProcess
+import wifiwalkie.core.AudioSpec
+import wifiwalkie.core.BeepPlayer
 import wifiwalkie.core.Walkie
 import wifiwalkie.desktop.ui.Look
 
@@ -24,6 +26,8 @@ fun main(args: Array<String>) {
     val walkie = Walkie(
         settings = Settings,
         openSpeaker = { JavaSoundOutput() },
+        // The beep gets its own speaker line with a 40 ms buffer, fed in 5 ms slices, so it keeps up with the lights.
+        openBeep = { BeepPlayer(JavaSoundOutput(bufferBytes = AudioSpec.FRAME_BYTES * 2)) },
         openMicrophone = { JavaSoundInput() },
         localIpv4 = { NetworkInfo.localIp()?.let(InetAddress::getByName) as? Inet4Address },
         networkName = NetworkInfo::networkName,

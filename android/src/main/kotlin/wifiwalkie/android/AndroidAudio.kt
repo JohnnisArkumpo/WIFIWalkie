@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
@@ -95,6 +96,55 @@ class AndroidAudioOutput : AudioOutput {
 
     override fun write(frame: ByteArray) {
         track.write(frame, 0, frame.size)   // blocks until there's room, which paces playback
+    }
+
+    override fun stop() {
+        track.pause()
+        track.flush()
+    }
+
+    override fun close() = track.release()
+}
+
+/**
+ * A low-latency loudspeaker track for the Morse beep, at the phone's native sample
+ * rate ([sampleRate]) with the smallest buffer it allows, so a beep starts and stops
+ * with the lights. Voices use [AndroidAudioOutput], which queues more to stay smooth.
+ */
+class AndroidBeepOutput(context: Context) : AudioOutput {
+    private val audio = context.getSystemService(AudioManager::class.java)
+    val sampleRate: Int = audio.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull() ?: 48_000
+
+    /** The speaker hardware's own block size, in frames (often 5 ms or less). */
+    private val burst: Int = audio.getProperty(AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER)?.toIntOrNull() ?: 240
+
+    private val track = AudioTrack.Builder()
+        .setAudioAttributes(
+            AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_MEDIA)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build(),
+        )
+        .setAudioFormat(
+            AudioFormat.Builder()
+                .setSampleRate(sampleRate)
+                .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                .build(),
+        )
+        .setTransferMode(AudioTrack.MODE_STREAM)
+        .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+        .setBufferSizeInBytes(AudioTrack.getMinBufferSize(sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT))
+        .build()
+        .apply {
+            // The track may allow a bigger queue than it needs; keep only about four hardware blocks (~20 ms).
+            bufferSizeInFrames = maxOf(burst * 4, sampleRate / 50)
+        }
+
+    override fun start() = track.play()
+
+    override fun write(frame: ByteArray) {
+        track.write(frame, 0, frame.size)
     }
 
     override fun stop() {

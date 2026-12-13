@@ -21,9 +21,9 @@ class AndroidSettings(private val context: Context) : WalkieSettings {
         get() = prefs.getInt("channel", Channels.FIRST).takeIf(Channels::isValid) ?: Channels.FIRST
         set(value) = prefs.edit().putInt("channel", value).apply()
 
-    override var oneTalkerAtATime: Boolean
-        get() = prefs.getBoolean("oneTalkerAtATime", false)
-        set(value) = prefs.edit().putBoolean("oneTalkerAtATime", value).apply()
+    override var halfDuplex: Boolean
+        get() = prefs.getBoolean("halfDuplex", false)
+        set(value) = prefs.edit().putBoolean("halfDuplex", value).apply()
 
     /** The phone's name from its settings, such as "moto g stylus 5G (2022)". */
     private fun deviceName(): String {

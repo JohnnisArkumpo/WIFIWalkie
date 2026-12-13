@@ -99,7 +99,6 @@ private object Look {
     val talking = Color(0xFF1B5E20)
     val morse = Color(0xFF1565C0)
     val sending = Color(0xFFE0943A)
-    val blocked = Color(0xFF555B61)
     val talkingLight = Color(0xFF66BB6A)
     val morseText = Color(0xFF64B5F6)
 
@@ -164,7 +163,7 @@ fun WalkieApp(viewModel: WalkieViewModel = viewModel()) {
         JOIN -> JoinCodeDialog(state, onJoin = viewModel::join, onDismiss = { dialog = null })
         SETTINGS -> SettingsDialog(
             state,
-            onOneTalker = viewModel::setOneTalkerAtATime,
+            onHalfDuplex = viewModel::setHalfDuplex,
             onConnection = {
                 if (state.connected) viewModel.disconnect() else viewModel.connect()
                 dialog = null
@@ -335,14 +334,12 @@ private fun PushToTalk(state: WalkieState, onPress: (Boolean) -> Unit, onMorseMo
         state.morseMode && state.pressing -> Look.sending
         state.morseMode -> Look.morse
         state.pressing -> Look.talking
-        state.talkBlocked -> Look.blocked
         else -> Look.talk
     }
     val text = when {
         state.morseMode && state.pressing -> "SENDING…"
         state.morseMode -> "HOLD FOR MORSE"
         state.pressing -> "TALKING…"
-        state.talkBlocked -> "WAIT, SOMEONE'S TALKING"
         else -> "HOLD TO TALK"
     }
     // The switch is a sibling drawn on top, so touching it never presses the button.
@@ -581,7 +578,7 @@ private fun CodeEntry(letters: String, onChange: (String) -> Unit, onDone: () ->
 }
 
 @Composable
-private fun SettingsDialog(state: WalkieState, onOneTalker: (Boolean) -> Unit, onConnection: () -> Unit, onDismiss: () -> Unit) {
+private fun SettingsDialog(state: WalkieState, onHalfDuplex: (Boolean) -> Unit, onConnection: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = Look.corner,
@@ -590,10 +587,10 @@ private fun SettingsDialog(state: WalkieState, onOneTalker: (Boolean) -> Unit, o
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text("One talker at a time")
-                        Text("Hear only whoever started first", color = Look.muted, fontSize = 12.sp)
+                        Text("Half duplex")
+                        Text("Hear nothing while you transmit, like a real walkie", color = Look.muted, fontSize = 12.sp)
                     }
-                    Switch(checked = state.oneTalkerAtATime, onCheckedChange = onOneTalker)
+                    Switch(checked = state.halfDuplex, onCheckedChange = onHalfDuplex)
                 }
                 Text(
                     if (state.connected) "Disconnect" else "Connect",

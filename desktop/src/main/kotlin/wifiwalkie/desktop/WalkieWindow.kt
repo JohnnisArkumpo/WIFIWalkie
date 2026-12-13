@@ -267,14 +267,12 @@ class WalkieWindow(private val walkie: Walkie) {
             next.morseMode && next.pressing -> Look.SENDING
             next.morseMode -> Look.MORSE
             next.pressing -> Look.TALKING
-            next.talkBlocked -> Look.BLOCKED
             else -> Look.TALK
         }
         pttText.text = when {
             next.morseMode && next.pressing -> "SENDING…"
             next.morseMode -> "HOLD FOR MORSE"
             next.pressing -> "TALKING…"
-            next.talkBlocked -> "WAIT, SOMEONE'S TALKING"
             else -> "HOLD TO TALK"
         }
         error.text = next.error ?: " "
@@ -373,8 +371,8 @@ class WalkieWindow(private val walkie: Walkie) {
 
     private fun showSettings() {
         val dialog = JDialog(frame, "Settings", true)
-        val oneTalker = JCheckBox("One talker at a time (hear only whoever started first)", state.oneTalkerAtATime).apply {
-            addActionListener { walkie.setOneTalkerAtATime(isSelected) }
+        val halfDuplex = JCheckBox("Half duplex: hear nothing while you transmit, like a real walkie", state.halfDuplex).apply {
+            addActionListener { walkie.setHalfDuplex(isSelected) }
         }
         val connection = control(if (state.connected) "Disconnect" else "Connect") {
             if (state.connected) walkie.disconnect() else walkie.connect()
@@ -383,7 +381,7 @@ class WalkieWindow(private val walkie: Walkie) {
         dialog.contentPane = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             border = BorderFactory.createEmptyBorder(14, 16, 14, 16)
-            add(oneTalker)
+            add(halfDuplex)
             add(Box.createVerticalStrut(12))
             add(connection)
             for (part in components) (part as JComponent).alignmentX = Component.LEFT_ALIGNMENT

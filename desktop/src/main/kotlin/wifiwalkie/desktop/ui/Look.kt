@@ -26,7 +26,6 @@ object Look {
     val TALKING = Color(0x1B5E20)
     val MORSE = Color(0x1565C0)
     val SENDING = Color(0xE0943A)
-    val BLOCKED = Color(0x555B61)
     val TALKING_LIGHT = Color(0x66BB6A)
     val MORSE_TEXT = Color(0x64B5F6)
     val ERROR = Color(0xEF5350)
