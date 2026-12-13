@@ -82,23 +82,19 @@ We found these websites useful in developing this software:
 * [DSEG fonts](https://www.keshikan.net/fonts-e.html) and [Roboto Mono](https://fonts.google.com/specimen/Roboto+Mono)
 * [Gradle Kotlin DSL](https://docs.gradle.org/current/userguide/kotlin_dsl.html)
 
-## Software Features
+## Feature Status
 
-* [x] LAN/CAN connection
-* [x] Audio transmission
-* [ ] Screen-off mode
-
-## Stretch Goals
-
-* [ ] iOS port
-* [x] Half-duplex mode
-* [ ] Screen-off mode, where transmission is driven by the volume keys
-* [x] Peer-2-peer
-* [ ] Vibration transmission for morse code (tried, then replaced by beeps)
-* [x] Encode communications for security
-* [ ] "Repeat that" feature
-* [x] Morse signal decoder
-* [x] Desktop app and UI
+| Feature | Status | Issues |
+|---------|--------|--------|
+| Group voice calls over local Wi-Fi (peer to peer, 48 channels) | Done | |
+| Automatic discovery of others on the channel | Partial | Works on most networks, but some (our campus Wi-Fi among them) block it. Join codes are the workaround. |
+| Morse code sending, with beeps and a decoder | Done | |
+| Half-duplex mode | Done | |
+| Encrypted communications | Done | |
+| Android app and desktop app (Windows and Ubuntu) | Done | |
+| Screen-off mode, with the volume keys to talk | Not Started | Ran out of time. |
+| "Repeat that" (replay the last message) | Not Started | Ran out of time. |
+| iOS port | Not Started | Needs a Mac and an Apple developer account. |
 
 ## Future Work
 
