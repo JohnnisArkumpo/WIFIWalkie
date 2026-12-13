@@ -36,8 +36,8 @@ You only need Java 17 or newer installed. The first run downloads JDK 25 and Kot
 ./gradlew.bat -q --console=plain :desktop:run      (Windows)
 ```
 
-Or download a release (no build needed, but still Java 17 or newer):
-* **Windows:** unzip `wifi-walkie-<version>-windows.zip`, then run `bin\wifi-walkie.bat` (double-click it, or run it in a terminal to see any errors).
+Or download a release (no build needed):
+* **Windows:** unzip `wifi-walkie-<version>-windows.zip` and double-click `Wi-Fi Walkie.exe` in the `Wi-Fi Walkie` folder. It carries its own Java, so nothing else needs installing, and it opens without a terminal. (`./gradlew :desktop:windowsZip` builds it.)
 * **Ubuntu:** `tar -xf wifi-walkie-<version>-ubuntu.tar`, then run `wifi-walkie-<version>/bin/wifi-walkie`. Install Java with `sudo apt install openjdk-17-jre` if needed.
 
 1. The window opens straight away, on the channel you used last (channel 1 the first time), with your computer's name as your callsign. Click the callsign to change it.
