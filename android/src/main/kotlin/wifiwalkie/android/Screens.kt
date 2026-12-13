@@ -532,14 +532,24 @@ private fun JoinCodeDialog(state: WalkieState, onJoin: (String) -> JoinCode.Resu
 private fun CodeEntry(letters: String, onChange: (String) -> Unit, onDone: () -> Unit, error: Boolean) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
+    // The field keeps exactly what the keyboard sent, composing state included, unless something has to be
+    // dropped. Rewriting it on every key (even just to capitalize) makes keyboards like SwiftKey lose
+    // track and ignore presses.
+    var field by remember { mutableStateOf(TextFieldValue(letters, TextRange(letters.length))) }
     BasicTextField(
-        value = TextFieldValue(letters, TextRange(letters.length)),
-        onValueChange = { onChange(JoinCode.lettersOf(it.text)) },
+        value = field,
+        onValueChange = { typed ->
+            val clean = typed.text.filter { it.uppercaseChar() in 'A'..'Z' }.take(JoinCode.LETTERS)
+            field = if (clean == typed.text) typed else TextFieldValue(clean, TextRange(clean.length))
+            onChange(clean.uppercase())
+        },
         singleLine = true,
+        // A password-style keyboard turns off predictions and word composing, which a code doesn't want.
+        // Nothing is hidden: the letters are drawn below, not by the field.
         keyboardOptions = KeyboardOptions(
             capitalization = KeyboardCapitalization.Characters,
             autoCorrectEnabled = false,
-            keyboardType = KeyboardType.Ascii,
+            keyboardType = KeyboardType.Password,
             imeAction = ImeAction.Go,
         ),
         keyboardActions = KeyboardActions(onGo = { onDone() }),
