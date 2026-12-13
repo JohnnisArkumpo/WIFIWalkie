@@ -34,11 +34,11 @@ You only need Java 17 or newer installed. The first run downloads JDK 25 and Kot
 ```
 ./gradlew -q --console=plain :desktop:run        (Linux / macOS)
 ./gradlew.bat -q --console=plain :desktop:run      (Windows)
+```
 
 Or download a release (no build needed, but still Java 17 or newer):
-* **Windows:** unzip `wifi-walkie-<version>-windows.zip`, then run `binwifi-walkie.bat` (double-click it, or run it in a terminal to see any errors).
+* **Windows:** unzip `wifi-walkie-<version>-windows.zip`, then run `bin\wifi-walkie.bat` (double-click it, or run it in a terminal to see any errors).
 * **Ubuntu:** `tar -xf wifi-walkie-<version>-ubuntu.tar`, then run `wifi-walkie-<version>/bin/wifi-walkie`. Install Java with `sudo apt install openjdk-17-jre` if needed.
-```
 
 1. The window opens straight away, on the channel you used last (channel 1 the first time), with your computer's name as your callsign. Click the callsign to change it.
 2. Use + and − to pick a channel. Everyone on the same Wi-Fi and channel shows up on the right. If they don't, use **Join Code** to read out your code or type in someone else's.
