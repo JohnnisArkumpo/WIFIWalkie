@@ -148,5 +148,3 @@ Discord server
 |Task F: RTP Lite                    | Travis                     |
 |Task G: Group Calls                 | Travis                     |
 |iOS port                            | Christopher                |
-
-## Reflections
