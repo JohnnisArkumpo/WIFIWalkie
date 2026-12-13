@@ -8,7 +8,7 @@ Christopher Rubio
 
 John Arthur
 
-## Description
+## Software Description
 Wi-Fi Walkie turns phones and computers into walkie-talkies over a local Wi-Fi network: no internet, no accounts, and no server. It runs on Android and on Windows and Linux desktops, which all talk to each other.
 
 Everyone on the same Wi-Fi who picks the same **channel** (1 to 48) hears everyone else. Each device lists who's on the channel, who's talking, and each one's ping. Several people can talk at once and their voices are mixed. Turn on **half duplex** in settings to hear nothing while you transmit, like a real walkie. Flip the talk button's **Morse** switch to key Morse instead of talking: everyone hears a beep while you key, and your decoded letters show next to your name on their screens.
@@ -17,7 +17,14 @@ Devices on the same channel find each other by themselves on most networks. Some
 
 Channels keep groups apart (each channel's traffic is encrypted with its own key), but they aren't private: anyone with the app could listen on every channel.
 
-The code is written in Kotlin in three parts: `core` holds all the networking, audio mixing and Morse logic (with its tests), and `desktop` and `android` are thin user interfaces on top of it. See [DESIGN.md](DESIGN.md) for the full design.
+## Architecture
+The app is written in Kotlin and built with Gradle, in three parts:
+
+* `core`: all the networking, audio mixing and Morse logic, with its unit tests. It uses only plain Java and Kotlin libraries, so it runs on both Android and desktop.
+* `desktop`: the Windows and Linux program, a Swing window on top of `core`.
+* `android`: the Android app, a Jetpack Compose screen on top of `core`.
+
+Devices talk to each other directly over UDP (peer to peer, no server), find each other by multicast and broadcast, and encrypt each channel with AES-GCM. See [DESIGN.md](DESIGN.md) for the full design.
 
 ## Instructions for Build and Use
 
@@ -82,19 +89,33 @@ We found these websites useful in developing this software:
 * [DSEG fonts](https://www.keshikan.net/fonts-e.html) and [Roboto Mono](https://fonts.google.com/specimen/Roboto+Mono)
 * [Gradle Kotlin DSL](https://docs.gradle.org/current/userguide/kotlin_dsl.html)
 
-## Feature Status
+## Software Features
 
-| Feature | Status | Issues |
-|---------|--------|--------|
-| Group voice calls over local Wi-Fi (peer to peer, 48 channels) | Done | |
-| Automatic discovery of others on the channel | Partial | Works on most networks, but some (our campus Wi-Fi among them) block it. Join codes are the workaround. |
-| Morse code sending, with beeps and a decoder | Done | |
-| Half-duplex mode | Done | |
-| Encrypted communications | Done | |
-| Android app and desktop app (Windows and Ubuntu) | Done | |
-| Screen-off mode, with the volume keys to talk | Not Started | Ran out of time. |
-| "Repeat that" (replay the last message) | Not Started | Ran out of time. |
-| iOS port | Not Started | Needs a Mac and an Apple developer account. |
+* [x] LAN/CAN connection
+* [x] Audio transmission
+* [ ] Screen-off mode
+
+Added beyond the original plan:
+
+* [x] Group calls: several people talking at once, mixed together
+* [x] 48 channels, each encrypted with its own key
+* [x] Automatic discovery of others on the same channel (some networks, such as campus Wi-Fi, block it)
+* [x] Join codes, for networks that block automatic discovery
+* [x] Morse beeps, with per-person mute and a history of each person's decoded text
+* [x] Ping shown for each person
+* [x] Windows program that runs without installing Java, and an Ubuntu download
+
+## Stretch Goals
+
+* [ ] iOS port
+* [x] Half-duplex mode
+* [ ] Screen-off mode, where transmission is driven by the volume keys
+* [x] Peer-2-peer
+* [ ] Vibration transmission for morse code (tried, then replaced by beeps)
+* [x] Encode communications for security
+* [ ] "Repeat that" feature
+* [x] Morse signal decoder
+* [x] Desktop app and UI
 
 ## Future Work
 
@@ -120,8 +141,12 @@ Discord server
 |Create & Display Presentations      | Travis                     |
 |Submit Team Assignments             | John                       |
 |Task A: Networking                  | Travis                     |
-|Task B: Desktop Audio               | John                       |
+|Task B: Desktop Audio               | John, Travis               |
+|Task C: Android App                 | Travis                     |
 |Task D: Morse Decoder               | Christopher                |
+|Task E: Network Testing             | Travis                     |
+|Task F: RTP Lite                    | Travis                     |
+|Task G: Group Calls                 | Travis                     |
 |iOS port                            | Christopher                |
 
 ## Reflections
