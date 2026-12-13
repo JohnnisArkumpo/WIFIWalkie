@@ -27,18 +27,22 @@ Devices on the same channel usually find each other by themselves. If a network 
 Channels keep groups apart (each channel's traffic is encrypted with its own key), but they aren't private: anyone with the app could listen on every channel.
 
 ## Running the Desktop Program
-Hold space to talk (push-to-talk), or hold M (or the button) to send Morse, which decodes into letters labeled by sender.
+Hold the big button (or Space) to talk. Flip its **Morse** switch to send Morse instead: everyone hears a beep while you key, and your letters show on your card on their screens.
 
 You only need Java 17 or newer installed. The first run downloads JDK 25 and Kotlin automatically, so it takes a few minutes.
 
 ```
 ./gradlew -q --console=plain :desktop:run        (Linux / macOS)
 ./gradlew.bat -q --console=plain :desktop:run      (Windows)
+
+Or download a release (no build needed, but still Java 17 or newer):
+* **Windows:** unzip `wifi-walkie-<version>-windows.zip`, then run `binwifi-walkie.bat` (double-click it, or run it in a terminal to see any errors).
+* **Ubuntu:** `tar -xf wifi-walkie-<version>-ubuntu.tar`, then run `wifi-walkie-<version>/bin/wifi-walkie`. Install Java with `sudo apt install openjdk-17-jre` if needed.
 ```
 
-1. The program prints this computer's network name and IP.
-2. Enter your name, then optionally a join code or someone's IP (press Enter to skip), then a channel. Your name and channel are remembered for next time.
-3. Click the window, then hold space to talk or M for Morse. Close the window or press Ctrl+C to leave.
+1. The window opens straight away, on the channel you used last (channel 1 the first time), with your computer's name as your callsign. Click the callsign to change it.
+2. Use + and − to pick a channel. Everyone on the same Wi-Fi and channel shows up on the right. If they don't, use **Join Code** to read out your code or type in someone else's.
+3. Hold Space (or the big button) to talk. Close the window or press Ctrl+C to leave.
 
 **Use headphones** when two devices are in the same room, or one's speaker feeds back into the other's microphone. A computer without a microphone or speaker still runs: it prints a warning, and Morse still works.
 
@@ -49,7 +53,7 @@ Every device uses UDP port 31771, so run one copy per computer. If others don't 
 To run the tests: `./gradlew test`
 
 ## Running on Android
-The Android app needs Android 13 or newer, and works with the desktop program and other phones. Pick your name and channel, then tap **Go to channel** (or type a join code first). Hold the green button to talk (it asks for the microphone the first time), or the blue button for Morse. Voices play through the loudspeaker. While anyone sends Morse the screen turns white and the phone buzzes, more strongly the more people are keying. **Leave** (or Back) leaves the channel.
+The Android app needs Android 13 or newer, and works with the desktop program and other phones. It opens straight onto the channel you used last, with the phone's name as your callsign (tap it to change it). It asks once for location, which Android requires before it reveals the Wi-Fi network's name; if you say no, the name just isn't shown. Hold the big button to talk (it asks for the microphone the first time), or flip its **Morse** switch to send Morse. Voices and Morse beeps play through the loudspeaker. Tap someone in the list to see their Morse history, or hold to mute their beep. **Disconnect** is in settings (⚙).
 
 Building it needs the Android SDK (installed with Android Studio). Gradle finds it through `sdk.dir` in `local.properties` or the `ANDROID_HOME` variable. Without it, the build skips the app and still builds the desktop program.
 
