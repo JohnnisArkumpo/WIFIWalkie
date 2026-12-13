@@ -16,9 +16,9 @@ class UdpTransportTest {
     @Test
     fun `sends to a list of addresses and reports the sender`() {
         val received = LinkedBlockingQueue<Pair<Message, InetSocketAddress>>()
-        UdpTransport(1, 0, multicast = false).use { b ->
+        UdpTransport(1, 0, discovery = false).use { b ->
             b.start { message, from -> received.add(message to from) }
-            UdpTransport(1, 0, multicast = false).use { a ->
+            UdpTransport(1, 0, discovery = false).use { a ->
                 a.send(Message.Bye(7), listOf(InetSocketAddress(InetAddress.getLoopbackAddress(), b.localPort)))
                 val (message, from) = received.poll(3, TimeUnit.SECONDS) ?: error("nothing arrived")
                 assertEquals(Message.Bye(7), message)
@@ -29,8 +29,8 @@ class UdpTransportTest {
 
     @Test
     fun `a second copy on the same port fails instead of sharing it`() {
-        UdpTransport(1, 0, multicast = false).use { first ->
-            assertFailsWith<SocketException> { UdpTransport(1, first.localPort, multicast = false) }
+        UdpTransport(1, 0, discovery = false).use { first ->
+            assertFailsWith<SocketException> { UdpTransport(1, first.localPort, discovery = false) }
         }
     }
 

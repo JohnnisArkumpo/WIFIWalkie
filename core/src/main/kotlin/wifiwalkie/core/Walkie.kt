@@ -13,7 +13,7 @@ import wifiwalkie.core.morse.GroupMorse
 interface WalkieSettings {
     var name: String
     var channel: Int
-    var oneTalkerAtATime: Boolean
+    var halfDuplex: Boolean
 }
 
 /** One peer as the apps show it. */
@@ -27,6 +27,8 @@ data class PeerView(
     val keying: Boolean,
     /** Their current Morse message, cleared when they start again after a long pause. */
     val morse: String,
+    /** They've sent some Morse since joining, so their history can be opened. */
+    val hasMorseHistory: Boolean,
     /** Their beep is muted; their Morse is still shown. */
     val muted: Boolean,
 )
@@ -44,9 +46,8 @@ data class WalkieState(
     val morseMode: Boolean,
     /** The push-to-talk button is held. */
     val pressing: Boolean,
-    val oneTalkerAtATime: Boolean,
-    /** In one-talker mode, someone else is talking, so Talk waits. */
-    val talkBlocked: Boolean,
+    /** Like a real walkie: nothing incoming is heard while you transmit. */
+    val halfDuplex: Boolean,
     val peers: List<PeerView>,
     /** Nobody has been on the channel for a while: suggest a join code. */
     val suggestJoinCode: Boolean,
@@ -65,6 +66,8 @@ data class WalkieState(
 class Walkie(
     private val settings: WalkieSettings,
     private val openSpeaker: () -> AudioOutput?,
+    /** The Morse beep, on its own low-latency output; null for no beep. */
+    private val openBeep: () -> BeepPlayer?,
     private val openMicrophone: () -> AudioInput,
     private val localIpv4: () -> Inet4Address?,
     private val networkName: () -> String?,
@@ -83,12 +86,13 @@ class Walkie(
 
     private val morse = GroupMorse()
     @Volatile private var mixer: AudioMixer? = null
+    @Volatile private var beep: BeepPlayer? = null
     private var pushToTalk: PushToTalk? = null
 
     // Guarded by `this`.
     private var name = Names.clean(settings.name)
     private var channel = settings.channel.takeIf(Channels::isValid) ?: Channels.FIRST
-    private var oneTalker = settings.oneTalkerAtATime
+    private var halfDuplex = settings.halfDuplex
     private var session: Session? = null
     private var generation = 0   // which connection callbacks belong to; older ones are ignored
     private var peers = emptyList<PeerInfo>()
@@ -105,7 +109,7 @@ class Walkie(
 
     val state: WalkieState get() = synchronized(this) { buildState() }
 
-    /** Opens the speaker, joins the remembered channel, and starts the timers. */
+    /** Opens the speaker and starts the timers. It starts disconnected; [connect] joins the remembered channel. */
     fun start() {
         later {
             val speaker = try {
@@ -117,11 +121,14 @@ class Walkie(
                 setError("No speaker: you won't hear voices or beeps.")
             } else {
                 mixer = AudioMixer(speaker, onTalkingChanged = ::onTalkingChanged).also {
-                    it.oneTalkerAtATime = oneTalker
                     it.start()
                 }
+                beep = try {
+                    openBeep()?.also { it.start() }
+                } catch (e: Exception) {
+                    null
+                }
             }
-            connectNow()
         }
         ticker.scheduleWithFixedDelay({ runLogged(::tick) }, 0, TICK_MS, TimeUnit.MILLISECONDS)
         lookups.scheduleWithFixedDelay({ runLogged(::lookUpNetwork) }, 0, LOOKUP_MS, TimeUnit.MILLISECONDS)
@@ -191,19 +198,20 @@ class Walkie(
     /** The push-to-talk button went down or up. */
     fun setPressed(down: Boolean) = later { press(down) }
 
-    fun setOneTalkerAtATime(on: Boolean) = later {
+    /** Half duplex: while you transmit (talking or keying), incoming voices and beeps are silent. */
+    fun setHalfDuplex(on: Boolean) = later {
         synchronized(this) {
-            oneTalker = on
-            settings.oneTalkerAtATime = on
+            halfDuplex = on
+            settings.halfDuplex = on
         }
-        mixer?.oneTalkerAtATime = on
+        updateListening()
         publish()
     }
 
     /** Mutes or unmutes [peerId]'s beep. Their Morse is still shown. */
     fun toggleMute(peerId: Int) = later {
         morse.setMuted(peerId, !morse.isMuted(peerId))
-        updateBeep()
+        updateListening()
         publish()
     }
 
@@ -230,6 +238,7 @@ class Walkie(
         lookups.shutdownNow()
         pushToTalk?.close()
         mixer?.close()
+        beep?.close()
     }
 
     // ---- Actions (on the `walkie` thread) ----
@@ -268,17 +277,17 @@ class Walkie(
         }
         morse.retainPeers(emptySet())
         mixer?.retainPeers(emptySet())
-        updateBeep()
+        updateListening()
         // Says Bye and frees the port before any reconnect opens it again.
         old?.close()
         publish()
     }
 
     private fun press(down: Boolean) {
-        val (current, inMorse, blocked) = synchronized(this) {
+        val (current, inMorse) = synchronized(this) {
             if (down == pressing) return
             if (down && session == null) return
-            Triple(session, morseMode, oneTalker && talkingPeers.isNotEmpty())
+            session to morseMode
         }
         if (inMorse) {
             synchronized(this) {
@@ -286,15 +295,15 @@ class Walkie(
                 keying = down
             }
             current?.setLocalSignal(down)
-            updateBeep()
+            updateListening()
         } else {
-            if (down && blocked) return
             val talk = if (down) microphone() ?: return else pushToTalk
             talk?.setTalking(down)
             synchronized(this) {
                 pressing = down
                 talking = down
             }
+            updateListening()
         }
         publish()
     }
@@ -326,14 +335,14 @@ class Walkie(
             }
             morse.retainPeers(ids)
             mixer?.retainPeers(ids)
-            updateBeep()
+            updateListening()
             publish()
         }
 
         override fun onPeerSignalChanged(peerId: Int, on: Boolean) {
             if (!current()) return
             morse.setSignal(peerId, on)
-            updateBeep()
+            updateListening()
             publish()
         }
 
@@ -374,10 +383,19 @@ class Walkie(
 
     // ---- State ----
 
-    /** Your own keying always beeps at full volume; otherwise the share of unmuted peers keying. */
-    private fun updateBeep() {
-        val (ownKey, ids) = synchronized(this) { keying to peers.map { it.id } }
-        mixer?.toneVolume = if (ownKey) 1.0 else morse.beepVolume(ids)
+    /**
+     * What you hear. In half duplex, nothing incoming (voices or beeps) while you
+     * transmit, like a real walkie. Your own keying always beeps at full volume;
+     * otherwise the beep is the share of unmuted peers keying.
+     */
+    private fun updateListening() {
+        val (ownKey, deaf, ids) = synchronized(this) { Triple(keying, halfDuplex && pressing, peers.map { it.id }) }
+        mixer?.muted = deaf
+        beep?.volume = when {
+            ownKey -> 1.0
+            deaf -> 0.0
+            else -> morse.beepVolume(ids)
+        }
     }
 
     private fun setError(message: String) {
@@ -406,8 +424,7 @@ class Walkie(
             joinCode = ipv4?.let { JoinCode.encode(it, channel) },
             morseMode = morseMode,
             pressing = pressing,
-            oneTalkerAtATime = oneTalker,
-            talkBlocked = oneTalker && talkingPeers.isNotEmpty() && !talking,
+            halfDuplex = halfDuplex,
             peers = peers.sortedBy { it.name.lowercase() }.map { peer ->
                 PeerView(
                     id = peer.id,
@@ -416,6 +433,7 @@ class Walkie(
                     talking = peer.id in talkingPeers,
                     keying = morse.isKeying(peer.id),
                     morse = morse.text(peer.id),
+                    hasMorseHistory = morse.history(peer.id).isNotEmpty(),
                     muted = morse.isMuted(peer.id),
                 )
             },

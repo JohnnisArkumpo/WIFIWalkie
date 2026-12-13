@@ -52,7 +52,7 @@ class WalkieTest {
     }
 
     private class MemorySettings(override var name: String, override var channel: Int = 1) : WalkieSettings {
-        override var oneTalkerAtATime = false
+        override var halfDuplex = false
     }
 
     private class SilentSpeaker : AudioOutput {
@@ -68,11 +68,12 @@ class WalkieTest {
     @AfterTest
     fun closeAll() = opened.forEach { it.close() }
 
-    private fun walkie(network: FakeNetwork, name: String, ip: String, channel: Int = 1): Walkie {
+    private fun walkie(network: FakeNetwork, name: String, ip: String, channel: Int = 1, connect: Boolean = true): Walkie {
         val address = InetAddress.getByName(ip) as Inet4Address
         return Walkie(
             settings = MemorySettings(name, channel),
             openSpeaker = { SilentSpeaker() },
+            openBeep = { null },
             openMicrophone = { error("no microphone in tests") },
             localIpv4 = { address },
             networkName = { "Test Wi-Fi" },
@@ -82,10 +83,23 @@ class WalkieTest {
         ).also {
             opened.add(it)
             it.start()
+            if (connect) it.connect()
         }
     }
 
     private fun Walkie.names() = state.peers.map { it.name }.toSet()
+
+    @Test
+    fun `starts disconnected until asked to connect`() {
+        val net = FakeNetwork()
+        val a = walkie(net, "Alice", "10.0.0.1", connect = false)
+        val b = walkie(net, "Bob", "10.0.0.2")
+        Thread.sleep(300)
+        assertFalse(a.state.connected)
+        assertTrue(b.state.peers.isEmpty())
+        a.connect()
+        eventually { a.names() == setOf("Bob") && b.names() == setOf("Alice") }
+    }
 
     @Test
     fun `devices on the same channel find each other`() {
@@ -160,6 +174,8 @@ class WalkieTest {
         eventually { !b.state.peers.single().keying }
         eventually(within = 2000) { b.state.peers.single().morse == "E" }
         assertEquals(listOf("E"), b.morseHistory(b.state.peers.single().id))
+        assertTrue(b.state.peers.single().hasMorseHistory)
+        assertFalse(a.state.peers.single().hasMorseHistory)
 
         val aliceId = b.state.peers.single().id
         b.toggleMute(aliceId)

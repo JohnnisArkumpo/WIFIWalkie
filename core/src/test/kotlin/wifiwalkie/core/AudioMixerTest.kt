@@ -84,26 +84,6 @@ class AudioMixerTest {
     }
 
     @Test
-    fun `one talker at a time hears only the first until they finish`() {
-        mixer.oneTalkerAtATime = true
-        // Peer 2 starts first; peer 1 talks over them, then keeps going after peer 2 stops.
-        val played = run(Triple(2, 500, 0L), Triple(1, 1000, 100L), count = 15, untilMs = 1000, endMarkers = true)
-        val heard = played.filterNotNull()
-        val firstOfPeer1 = heard.indexOf(setOf(1000))
-        assertEquals(15, heard.count { it == setOf(500) })
-        assertTrue(heard.take(firstOfPeer1).all { it == setOf(500) }, "nobody else is heard while peer 2 talks")
-        assertTrue(heard.none { it == setOf(1500) }, "never mixed")
-        assertTrue(heard.count { it == setOf(1000) } in 1 until 15, "peer 1 is heard only after peer 2 finished")
-    }
-
-    @Test
-    fun `one talker at a time picks the lower ID when two start together`() {
-        mixer.oneTalkerAtATime = true
-        val heard = run(Triple(7, 700, 0L), Triple(3, 300, 0L)).filterNotNull()
-        assertEquals(List(10) { setOf(300) }, heard)
-    }
-
-    @Test
     fun `anyone talking follows playback`() {
         assertFalse(mixer.anyoneTalking)
         run(Triple(1, 1000, 0L), untilMs = 100)
@@ -111,26 +91,14 @@ class AudioMixerTest {
     }
 
     @Test
-    fun `the morse beep plays at its volume and fades without clicks`() {
-        assertNull(mixer.mix(0))
-        mixer.toneVolume = 1.0
-        val rising = mixer.mix(20)!!.samples()
-        val full = mixer.mix(40)!!.samples()
-        assertTrue(full.max() in 5000..6000, "full volume peaks near TONE_PEAK")
-        assertTrue(rising.max() <= full.max())
-        mixer.toneVolume = 0.25
-        assertTrue(mixer.mix(60)!!.samples().max() <= full.max())
-        assertTrue(mixer.mix(80)!!.samples().max() in 1000..1600, "a quarter of the volume")
-        mixer.toneVolume = 0.0
-        mixer.mix(100)   // fades out across this frame
-        assertNull(mixer.mix(120))
-    }
-
-    @Test
-    fun `the beep mixes with voices`() {
-        mixer.toneVolume = 1.0
-        val played = run(Triple(1, 1000, 0L))
-        assertTrue(played.all { it != null && it.size > 1 })
+    fun `while muted nothing is heard but talking lights and timing carry on`() {
+        mixer.muted = true
+        val played = run(Triple(1, 1000, 0L), Triple(2, 500, 0L), count = 10, untilMs = 140)
+        assertTrue(played.all { it == null })
+        assertTrue(mixer.anyoneTalking)
+        // Unmuting mid-transmission picks up right where playback is, both voices mixed.
+        mixer.muted = false
+        assertEquals(setOf(1500), mixer.mix(160)?.samples())
     }
 
     @Test

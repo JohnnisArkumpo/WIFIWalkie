@@ -15,30 +15,45 @@ import kotlin.concurrent.thread
  * receives on [port]. Packets that don't decrypt are from another channel and
  * are dropped.
  *
- * With [multicast] on, the socket also joins the app's multicast group on every
- * network this device is on, and [announce] sends there, so devices on the same
- * network find each other without typing anything. If a network blocks
- * multicast, join codes and gossip still work.
+ * With [discovery] on, [announce] reaches every device on the local networks
+ * this device is on, two ways, because networks differ in what they allow:
+ * - **multicast** to the app's group, which the socket joins on each network;
+ * - **broadcast** to each network's broadcast address.
+ *
+ * Networks come and go (a phone's Wi-Fi drops, roams between access points, or
+ * reconnects), so they're looked up again every [RECHECK_MS] and the group is
+ * rejoined where needed. If a network blocks both, join codes and gossip still work.
  *
  * There's no connection to set up: packets either arrive or they don't, and
  * they can arrive out of order. [Session] handles both.
  */
-class UdpTransport(channel: Int, port: Int = Channels.PORT, multicast: Boolean = true) : Transport {
+class UdpTransport(channel: Int, port: Int = Channels.PORT, private val discovery: Boolean = true) : Transport {
     private val cipher = ChannelCipher(channel)
 
     // Address reuse off, so a second copy on the same device fails clearly instead of sharing the port.
     private val socket = MulticastSocket(null).apply {
         reuseAddress = false
         bind(InetSocketAddress(port))
+        broadcast = true
+        timeToLive = 1   // stay on the local network
     }
+
     /** The port actually bound: [port], or one the system picked if [port] was 0 (for tests). */
     val localPort: Int get() = socket.localPort
 
     private val group = InetSocketAddress(MULTICAST_GROUP, socket.localPort)
-    private val multicastInterfaces: List<NetworkInterface> = if (multicast) joinGroup() else emptyList()
+
+    // Only touched by announce(), which the session calls from one thread.
+    private var networks: List<NetworkInterface> = emptyList()
+    private var broadcasts: List<InetSocketAddress> = emptyList()
+    private var checkedAtNanos = 0L
 
     // Part of every packet's nonce, so it must never repeat while this transport is open.
     private val counter = AtomicLong()
+
+    init {
+        if (discovery) recheckNetworks()
+    }
 
     override fun start(onMessage: (Message, InetSocketAddress) -> Unit) {
         thread(name = "udp-receive", isDaemon = true) {
@@ -72,16 +87,24 @@ class UdpTransport(channel: Int, port: Int = Channels.PORT, multicast: Boolean =
         }
     }
 
-    /** Sends to the multicast group once on each network. Only called from the session's one worker thread. */
+    /** Multicast once on each network, plus a broadcast on each. Only called from the session's one worker thread. */
     override fun announce(message: Message) {
-        if (multicastInterfaces.isEmpty()) return
+        if (!discovery) return
+        if (System.nanoTime() - checkedAtNanos > RECHECK_MS * 1_000_000) recheckNetworks()
         val bytes = seal(message)
-        for (network in multicastInterfaces) {
+        for (network in networks) {
             try {
                 socket.networkInterface = network
                 socket.send(DatagramPacket(bytes, bytes.size, group))
             } catch (e: IOException) {
-                // That network went away, or doesn't allow multicast right now.
+                // That network went away, or doesn't allow multicast right now; the next recheck sorts it out.
+            }
+        }
+        for (address in broadcasts) {
+            try {
+                socket.send(DatagramPacket(bytes, bytes.size, address))
+            } catch (e: IOException) {
+                // Not allowed on this network right now.
             }
         }
     }
@@ -90,27 +113,35 @@ class UdpTransport(channel: Int, port: Int = Channels.PORT, multicast: Boolean =
 
     private fun seal(message: Message) = cipher.seal(message.encode(), message.sessionId, counter.incrementAndGet())
 
-    /** Joins the group on every network that can carry it, and returns those networks. */
-    private fun joinGroup(): List<NetworkInterface> {
-        socket.timeToLive = 1   // stay on the local network
-        val joined = ArrayList<NetworkInterface>()
-        for (network in multicastCapableNetworks()) {
+    /**
+     * Looks up the networks again and joins the group on each. Joining where it's
+     * already joined just fails quietly, so this is safe to repeat; a network that
+     * was dropped and came back gets joined afresh.
+     */
+    private fun recheckNetworks() {
+        checkedAtNanos = System.nanoTime()
+        val current = localNetworks()
+        for (network in current) {
             try {
                 socket.joinGroup(group, network)
-                joined.add(network)
             } catch (e: IOException) {
-                System.err.println("Couldn't join multicast on ${network.displayName}: ${e.message}")
+                // Already joined on this network, or it doesn't allow it.
             }
         }
-        if (joined.isEmpty()) System.err.println("Multicast discovery is off (no network allows it). Join codes still work.")
-        return joined
+        networks = current
+        broadcasts = current.flatMap { network ->
+            network.interfaceAddresses.mapNotNull { it.broadcast }.map { InetSocketAddress(it, socket.localPort) }
+        }.distinct()
     }
 
     companion object {
         /** In 239.0.0.0/8, which is set aside for private use on a local network. */
         val MULTICAST_GROUP: InetAddress = InetAddress.getByName("239.255.77.77")
 
-        private fun multicastCapableNetworks(): List<NetworkInterface> = try {
+        /** How often the device's networks are looked up again. */
+        const val RECHECK_MS = 5000L
+
+        private fun localNetworks(): List<NetworkInterface> = try {
             NetworkInterface.getNetworkInterfaces().toList().filter { network ->
                 network.isUp && !network.isLoopback && network.supportsMulticast() &&
                     network.inetAddresses.toList().any { it is Inet4Address }

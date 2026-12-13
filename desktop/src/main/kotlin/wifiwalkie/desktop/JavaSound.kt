@@ -47,11 +47,14 @@ class JavaSoundInput : AudioInput {
     }
 }
 
-/** The default speaker. Throws if there isn't one or it can't be opened. */
-class JavaSoundOutput : AudioOutput {
-    // A small buffer keeps delay low; much smaller and Windows starts to crackle.
+/**
+ * The default speaker. Throws if there isn't one or it can't be opened.
+ * [bufferBytes] is how much audio may queue: more is smoother, less is quicker.
+ */
+class JavaSoundOutput(bufferBytes: Int = AudioSpec.FRAME_BYTES * 6) : AudioOutput {
+    // The voice default (120 ms) keeps delay low; much smaller and Windows starts to crackle with 20 ms frames.
     private val line: SourceDataLine = AudioSystem.getSourceDataLine(FORMAT).apply {
-        open(FORMAT, AudioSpec.FRAME_BYTES * 6)
+        open(FORMAT, bufferBytes)
     }
 
     override fun start() = line.start()

@@ -26,7 +26,7 @@ class MorseGuide : JPanel(BorderLayout(0, 6)) {
             "0 -----", "1 .----", "2 ..---", "3 ...--", "4 ....-", "5 .....", "6 -....", "7 --...", "8 ---..", "9 ----.",
         )
         val grid = JPanel(GridLayout(0, 2, 10, 2))
-        val mono = Font(Font.MONOSPACED, Font.PLAIN, 14)
+        val mono = Look.MONO.deriveFont(14f)
         for (code in codes) {
             grid.add(JLabel(code).apply { font = mono })
         }

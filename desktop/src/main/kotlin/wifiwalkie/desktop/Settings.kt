@@ -21,9 +21,9 @@ object Settings : WalkieSettings {
         get() = prefs.getInt("channel", Channels.FIRST).takeIf(Channels::isValid) ?: Channels.FIRST
         set(value) = prefs.putInt("channel", value)
 
-    override var oneTalkerAtATime: Boolean
-        get() = prefs.getBoolean("oneTalkerAtATime", false)
-        set(value) = prefs.putBoolean("oneTalkerAtATime", value)
+    override var halfDuplex: Boolean
+        get() = prefs.getBoolean("halfDuplex", false)
+        set(value) = prefs.putBoolean("halfDuplex", value)
 
     private fun computerName(): String = try {
         Names.clean(InetAddress.getLocalHost().hostName).ifEmpty { "Desktop" }

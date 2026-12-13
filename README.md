@@ -20,9 +20,9 @@ Gradle 9
 See [DESIGN.md](DESIGN.md) for the full design.
 
 ## How It Works
-Like a walkie-talkie: everyone on the same Wi-Fi who picks the same **channel** (1 to 48) hears everyone else. Each device lists who's on the channel, who's talking, and each one's ping. Several people can talk at once and their voices are mixed, or you can turn on **one talker at a time** to hear only whoever started first.
+Like a walkie-talkie: everyone on the same Wi-Fi who picks the same **channel** (1 to 48) hears everyone else. Each device lists who's on the channel, who's talking, and each one's ping. Several people can talk at once and their voices are mixed. Turn on **half duplex** in settings to hear nothing while you transmit, like a real walkie.
 
-Devices on the same channel usually find each other by themselves. If a network blocks that, one person reads out their **join code** (like `KQM-TRB-XAZ`, shown on their screen) and the other types it in. The code holds their address and channel, and everyone else is then found through them.
+Devices on the same channel find each other by themselves on most networks. Some (many campus networks among them) block that; then one person reads out their **join code** (shown under Join Code) and the other types it in. The code holds their address and channel, and everyone else is then found through them.
 
 Channels keep groups apart (each channel's traffic is encrypted with its own key), but they aren't private: anyone with the app could listen on every channel.
 
@@ -36,11 +36,11 @@ You only need Java 17 or newer installed. The first run downloads JDK 25 and Kot
 ./gradlew.bat -q --console=plain :desktop:run      (Windows)
 ```
 
-Or download a release (no build needed, but still Java 17 or newer):
-* **Windows:** unzip `wifi-walkie-<version>-windows.zip`, then run `bin\wifi-walkie.bat` (double-click it, or run it in a terminal to see any errors).
+Or download a release (no build needed):
+* **Windows:** unzip `wifi-walkie-<version>-windows.zip` and double-click `Wi-Fi Walkie.exe` in the `Wi-Fi Walkie` folder. It carries its own Java, so nothing else needs installing, and it opens without a terminal. (`./gradlew :desktop:windowsZip` builds it.)
 * **Ubuntu:** `tar -xf wifi-walkie-<version>-ubuntu.tar`, then run `wifi-walkie-<version>/bin/wifi-walkie`. Install Java with `sudo apt install openjdk-17-jre` if needed.
 
-1. The window opens straight away, on the channel you used last (channel 1 the first time), with your computer's name as your callsign. Click the callsign to change it.
+1. The window opens on the channel you used last (channel 1 the first time), with your computer's name as your callsign. Click the callsign to change it, and **Connect** to go on the air.
 2. Use + and − to pick a channel. Everyone on the same Wi-Fi and channel shows up on the right. If they don't, use **Join Code** to read out your code or type in someone else's.
 3. Hold Space (or the big button) to talk. Close the window or press Ctrl+C to leave.
 
@@ -53,7 +53,7 @@ Every device uses UDP port 31771, so run one copy per computer. If others don't 
 To run the tests: `./gradlew test`
 
 ## Running on Android
-The Android app needs Android 13 or newer, and works with the desktop program and other phones. It opens straight onto the channel you used last, with the phone's name as your callsign (tap it to change it). It asks once for location, which Android requires before it reveals the Wi-Fi network's name; if you say no, the name just isn't shown. Hold the big button to talk (it asks for the microphone the first time), or flip its **Morse** switch to send Morse. Voices and Morse beeps play through the loudspeaker. Tap someone in the list to see their Morse history, or hold to mute their beep. **Disconnect** is in settings (⚙).
+The Android app needs Android 13 or newer, and works with the desktop program and other phones. It opens on the channel you used last (tap **Connect** to go on the air), with the phone's name as your callsign (tap it to change it). It asks once for location, which Android requires before it reveals the Wi-Fi network's name; if you say no, the name just isn't shown. Hold the big button to talk (it asks for the microphone the first time), or flip its **Morse** switch to send Morse. Voices and Morse beeps play through the loudspeaker. Tap someone's Morse in the list to see their history, or hold their row to mute their beep. **Disconnect** is in settings (⚙).
 
 Building it needs the Android SDK (installed with Android Studio). Gradle finds it through `sdk.dir` in `local.properties` or the `ANDROID_HOME` variable. Without it, the build skips the app and still builds the desktop program.
 

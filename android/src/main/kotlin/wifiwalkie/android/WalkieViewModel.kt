@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import wifiwalkie.core.BeepPlayer
 import wifiwalkie.core.JoinCode
 import wifiwalkie.core.Walkie
 import wifiwalkie.core.WalkieState
@@ -24,6 +25,7 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application) 
     private val walkie = Walkie(
         settings = AndroidSettings(application),
         openSpeaker = { AndroidAudioOutput() },
+        openBeep = { AndroidBeepOutput(application).let { BeepPlayer(it, it.sampleRate) } },
         openMicrophone = { AndroidAudioInput(application) },
         localIpv4 = { AndroidNetworkInfo.localIpv4(application) },
         networkName = { AndroidNetworkInfo.wifiName(application) },
@@ -45,7 +47,7 @@ class WalkieViewModel(application: Application) : AndroidViewModel(application) 
     fun join(code: String): JoinCode.Result = walkie.join(code)
     fun setMorseMode(on: Boolean) = walkie.setMorseMode(on)
     fun setPressed(down: Boolean) = walkie.setPressed(down)
-    fun setOneTalkerAtATime(on: Boolean) = walkie.setOneTalkerAtATime(on)
+    fun setHalfDuplex(on: Boolean) = walkie.setHalfDuplex(on)
     fun toggleMute(peerId: Int) = walkie.toggleMute(peerId)
     fun morseHistory(peerId: Int): List<String> = walkie.morseHistory(peerId)
 

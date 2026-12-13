@@ -41,6 +41,15 @@ object JoinCode {
         return letters.chunked(3).joinToString("-")
     }
 
+    /** How many letters a whole code has, check letter included. */
+    const val LETTERS = LENGTH
+
+    /** What someone has typed so far, kept to its letters: capitalized, nothing else, at most [LETTERS]. */
+    fun lettersOf(typed: String): String = typed.uppercase().filter { it in 'A'..'Z' }.take(LENGTH)
+
+    /** [letters] (from [lettersOf]) with a dash after every three, as it's typed: "KQ", "KQM-T", "KQM-TRB-XAZ". */
+    fun formatTyped(letters: String): String = letters.chunked(3).joinToString("-")
+
     /** Reads a code typed by a person: case, spaces and dashes don't matter. */
     fun decode(text: String): Result {
         val letters = text.filterNot { it == '-' || it.isWhitespace() }.uppercase()
