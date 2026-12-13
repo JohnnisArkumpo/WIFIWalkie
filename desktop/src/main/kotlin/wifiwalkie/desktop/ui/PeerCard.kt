@@ -99,7 +99,7 @@ class PeerCard(peer: PeerView, onOpenHistory: () -> Unit, onToggleMute: () -> Un
     /** One line of text that, when too long, shows its newest end with "…" on the left. */
     private class NewestTextLabel(private val text: String, private val placeholder: Boolean) : JComponent() {
         init {
-            font = Font(Font.MONOSPACED, Font.PLAIN, if (placeholder) 12 else 15)
+            font = Look.MONO.deriveFont(if (placeholder) 12f else 15f)
             preferredSize = Dimension(60, 20)
         }
 

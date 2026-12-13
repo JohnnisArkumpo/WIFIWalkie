@@ -36,12 +36,17 @@ object Look {
     val DIGITS_OFF = Color(0x5C4A1E)
     val GHOST = Color(0x1C1710)
 
+    /** Roboto Mono, a plain sans-serif monospace for codes and Morse; bundled with its license in resources/fonts. */
+    val MONO: Font by lazy { load("RobotoMono-Regular.ttf") }
+    val MONO_BOLD: Font by lazy { load("RobotoMono-Bold.ttf") }
+
     /** DSEG7 Classic Bold, bundled with its license in resources/fonts. */
-    val SEVEN_SEGMENT: Font by lazy {
-        Look::class.java.getResourceAsStream("/fonts/DSEG7Classic-Bold.ttf")!!.use { stream ->
+    val SEVEN_SEGMENT: Font by lazy { load("DSEG7Classic-Bold.ttf") }
+
+    private fun load(file: String): Font =
+        Look::class.java.getResourceAsStream("/fonts/$file")!!.use { stream ->
             Font.createFont(Font.TRUETYPE_FONT, stream).also {
                 GraphicsEnvironment.getLocalGraphicsEnvironment().registerFont(it)
             }
         }
-    }
 }

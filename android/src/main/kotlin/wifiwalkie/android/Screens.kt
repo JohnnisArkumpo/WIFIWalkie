@@ -23,11 +23,11 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
@@ -45,6 +45,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -107,6 +109,9 @@ private object Look {
     val ghost = Color(0xFF1C1710)
 
     val sevenSegment = FontFamily(Font(R.font.dseg7_classic_bold))
+
+    /** Roboto Mono: a plain sans-serif monospace for codes and Morse. */
+    val mono = FontFamily(Font(R.font.roboto_mono_regular, FontWeight.Normal), Font(R.font.roboto_mono_bold, FontWeight.Bold))
 }
 
 /** The one screen: title bar, identity strip, channel unit, and the talk area. */
@@ -444,7 +449,7 @@ private fun PeerRow(peer: PeerView, onOpenHistory: () -> Unit, onToggleMute: () 
                 else -> ""
             },
             color = if (peer.morse.isNotEmpty()) Look.morseText else Look.muted,
-            fontFamily = FontFamily.Monospace,
+            fontFamily = Look.mono,
             fontSize = if (peer.morse.isNotEmpty()) 15.sp else 12.sp,
             maxLines = 1,
             overflow = TextOverflow.StartEllipsis,
@@ -480,10 +485,8 @@ private fun RenameDialog(current: String, onSave: (String) -> Unit, onDismiss: (
 
 @Composable
 private fun JoinCodeDialog(state: WalkieState, onJoin: (String) -> JoinCode.Result, onDismiss: () -> Unit) {
-    // Only the letters are kept; the dashes are drawn in as you type, and the cursor stays at the end.
     var letters by rememberSaveable { mutableStateOf("") }
     var problem by rememberSaveable { mutableStateOf<String?>(null) }
-    val shown = JoinCode.formatTyped(letters)
     val complete = letters.length == JoinCode.LETTERS
     val submit = {
         when (onJoin(letters)) {
@@ -499,34 +502,71 @@ private fun JoinCodeDialog(state: WalkieState, onJoin: (String) -> JoinCode.Resu
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text("Your join code for channel ${state.channel}:")
-                Text(state.joinCode ?: "none (not on a network)", fontFamily = FontFamily.Monospace, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text(state.joinCode ?: "none (not on a network)", fontFamily = Look.mono, fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Text("Have someone else's code? Enter it to join them:")
-                OutlinedTextField(
-                    value = TextFieldValue(shown, TextRange(shown.length)),
-                    onValueChange = { typed ->
-                        letters = JoinCode.lettersOf(typed.text)
+                CodeEntry(
+                    letters,
+                    onChange = {
+                        letters = it
                         problem = null
                     },
-                    placeholder = { Text("9 letters") },
-                    singleLine = true,
-                    shape = Look.corner,
-                    textStyle = LocalTextStyle.current.copy(fontFamily = FontFamily.Monospace, fontSize = 20.sp),
-                    keyboardOptions = KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Characters,
-                        autoCorrectEnabled = false,
-                        keyboardType = KeyboardType.Ascii,
-                        imeAction = ImeAction.Go,
-                    ),
-                    keyboardActions = KeyboardActions(onGo = { if (complete) submit() }),
-                    isError = problem != null,
-                    supportingText = problem?.let { message -> { Text(message) } },
+                    onDone = { if (complete) submit() },
+                    error = problem != null,
                 )
+                problem?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 13.sp) }
             }
         },
         confirmButton = {
             TextButton(onClick = { submit() }, enabled = complete, shape = Look.corner) { Text("Join") }
         },
         dismissButton = { TextButton(onClick = onDismiss, shape = Look.corner) { Text("Close") } },
+    )
+}
+
+/**
+ * Nine letter places in three groups, with the two dashes always shown between
+ * them. You type plain letters (anything else is ignored); a thin bar marks
+ * where the next one goes.
+ */
+@Composable
+private fun CodeEntry(letters: String, onChange: (String) -> Unit, onDone: () -> Unit, error: Boolean) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    BasicTextField(
+        value = TextFieldValue(letters, TextRange(letters.length)),
+        onValueChange = { onChange(JoinCode.lettersOf(it.text)) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Characters,
+            autoCorrectEnabled = false,
+            keyboardType = KeyboardType.Ascii,
+            imeAction = ImeAction.Go,
+        ),
+        keyboardActions = KeyboardActions(onGo = { onDone() }),
+        modifier = Modifier.focusRequester(focus),
+        // The typed text itself isn't drawn; the places below show it.
+        decorationBox = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .clip(Look.corner)
+                    .background(Look.display)
+                    .border(1.dp, if (error) MaterialTheme.colorScheme.error else Look.control, Look.corner)
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+            ) {
+                for (i in 0 until JoinCode.LETTERS) {
+                    if (i == 3 || i == 6) Text("-", fontFamily = Look.mono, fontSize = 24.sp, color = Look.muted)
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.width(24.dp).height(36.dp)) {
+                        val letter = letters.getOrNull(i)
+                        if (letter != null) {
+                            Text("$letter", fontFamily = Look.mono, fontWeight = FontWeight.Bold, fontSize = 24.sp, color = Color.White)
+                        } else if (i == letters.length) {
+                            Box(Modifier.width(2.dp).height(26.dp).background(Look.morseText))
+                        }
+                    }
+                }
+            }
+        },
     )
 }
 
@@ -571,7 +611,7 @@ private fun HistoryDialog(name: String, history: List<String>, onDismiss: () -> 
         title = { Text("Morse from $name") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (message in history) Text(message, fontFamily = FontFamily.Monospace)
+                for (message in history) Text(message, fontFamily = Look.mono)
             }
         },
         confirmButton = { TextButton(onClick = onDismiss, shape = Look.corner) { Text("Close") } },

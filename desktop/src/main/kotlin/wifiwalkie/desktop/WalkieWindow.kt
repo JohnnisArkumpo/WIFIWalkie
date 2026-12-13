@@ -30,13 +30,13 @@ import javax.swing.JTextField
 import javax.swing.SwingConstants
 import javax.swing.SwingUtilities
 import javax.swing.WindowConstants
-import javax.swing.text.AbstractDocument
 import wifiwalkie.core.Channels
 import wifiwalkie.core.JoinCode
 import wifiwalkie.core.Names
 import wifiwalkie.core.Walkie
 import wifiwalkie.core.WalkieState
 import wifiwalkie.desktop.ui.ChannelUnit
+import wifiwalkie.desktop.ui.CodeEntry
 import wifiwalkie.desktop.ui.Look
 import wifiwalkie.desktop.ui.MorseGuide
 import wifiwalkie.desktop.ui.PeerCard
@@ -317,7 +317,7 @@ class WalkieWindow(private val walkie: Walkie) {
             border = null
             isOpaque = false
             putClientProperty("JComponent.focusWidth", 0)
-            font = Font(Font.MONOSPACED, Font.BOLD, 26)
+            font = Look.MONO_BOLD.deriveFont(26f)
             if (code != null) {
                 cursor = Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
                 addMouseListener(object : MouseAdapter() {
@@ -330,27 +330,28 @@ class WalkieWindow(private val walkie: Walkie) {
                 })
             }
         }
-        val theirs = JTextField(14).apply {
-            font = Font(Font.MONOSPACED, Font.PLAIN, 18)
-            putClientProperty("JTextField.placeholderText", "9 letters")
-        }
         val message = JLabel(" ").apply { foreground = Look.ERROR }
-        val complete = { JoinCode.lettersOf(theirs.text).length == JoinCode.LETTERS }
+        lateinit var theirs: CodeEntry
+        val complete = { theirs.letters.length == JoinCode.LETTERS }
         val submit = {
             if (complete()) {
-                when (walkie.join(theirs.text)) {
+                when (walkie.join(theirs.letters)) {
                     is JoinCode.Result.Valid -> dialog.dispose()
                     JoinCode.Result.Typo -> message.text = "That code has a typo. Check each letter."
                     JoinCode.Result.Invalid -> message.text = "That isn't a join code."
                 }
+                theirs.error = message.text.isNotBlank()
             }
         }
         val join = control("Join") { submit() }.apply { isEnabled = false }
-        (theirs.document as AbstractDocument).documentFilter = JoinCodeTyping(theirs) {
-            join.isEnabled = complete()
-            message.text = " "
-        }
-        theirs.addActionListener { submit() }
+        theirs = CodeEntry(
+            onChange = {
+                join.isEnabled = complete()
+                message.text = " "
+                theirs.error = false
+            },
+            onSubmit = { submit() },
+        )
         val content = JPanel().apply {
             layout = BoxLayout(this, BoxLayout.Y_AXIS)
             border = BorderFactory.createEmptyBorder(14, 16, 14, 16)
@@ -359,13 +360,14 @@ class WalkieWindow(private val walkie: Walkie) {
             add(copied)
             add(Box.createVerticalStrut(14))
             add(JLabel("Have someone else's code? Enter it to join them:"))
-            add(JPanel(FlowLayout(FlowLayout.LEFT, 0, 4)).apply { add(theirs); add(Box.createHorizontalStrut(8)); add(join) })
+            add(JPanel(FlowLayout(FlowLayout.LEFT, 0, 6)).apply { add(theirs); add(Box.createHorizontalStrut(10)); add(join) })
             add(message)
             for (part in components) (part as JComponent).alignmentX = Component.LEFT_ALIGNMENT
         }
         dialog.contentPane = content
         dialog.pack()
         dialog.setLocationRelativeTo(frame)
+        SwingUtilities.invokeLater { if (dialog.isVisible) theirs.requestFocusInWindow() }
         dialog.isVisible = true
     }
 
@@ -397,7 +399,7 @@ class WalkieWindow(private val walkie: Walkie) {
         val text = JTextArea(history.joinToString("\n"), 10, 32).apply {
             isEditable = false
             lineWrap = true
-            font = Font(Font.MONOSPACED, Font.PLAIN, 15)
+            font = Look.MONO.deriveFont(15f)
         }
         JOptionPane.showMessageDialog(frame, JScrollPane(text), "Morse from $name", JOptionPane.PLAIN_MESSAGE)
     }
