@@ -111,6 +111,29 @@ class AudioMixerTest {
     }
 
     @Test
+    fun `the morse beep plays at its volume and fades without clicks`() {
+        assertNull(mixer.mix(0))
+        mixer.toneVolume = 1.0
+        val rising = mixer.mix(20)!!.samples()
+        val full = mixer.mix(40)!!.samples()
+        assertTrue(full.max() in 5000..6000, "full volume peaks near TONE_PEAK")
+        assertTrue(rising.max() <= full.max())
+        mixer.toneVolume = 0.25
+        assertTrue(mixer.mix(60)!!.samples().max() <= full.max())
+        assertTrue(mixer.mix(80)!!.samples().max() in 1000..1600, "a quarter of the volume")
+        mixer.toneVolume = 0.0
+        mixer.mix(100)   // fades out across this frame
+        assertNull(mixer.mix(120))
+    }
+
+    @Test
+    fun `the beep mixes with voices`() {
+        mixer.toneVolume = 1.0
+        val played = run(Triple(1, 1000, 0L))
+        assertTrue(played.all { it != null && it.size > 1 })
+    }
+
+    @Test
     fun `peers that leave are dropped`() {
         run(Triple(1, 1000, 0L), untilMs = 100)
         mixer.retainPeers(emptySet())

@@ -2,7 +2,6 @@ package wifiwalkie.android
 
 import android.Manifest
 import android.content.pm.PackageManager
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -14,26 +13,33 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -41,13 +47,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,243 +63,350 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import wifiwalkie.core.Channels
+import wifiwalkie.core.JoinCode
 import wifiwalkie.core.Names
-import wifiwalkie.core.PeerInfo
+import wifiwalkie.core.PeerView
+import wifiwalkie.core.WalkieState
 
-/** Shows the start screen, or the call screen while on a channel. */
+/** The one screen: callsign, network, channel tuner, push-to-talk and the peers. */
 @Composable
 fun WalkieApp(viewModel: WalkieViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    // Only an Activity can ask for a permission, so this one lives here. After it's granted, the next hold talks.
+    fun granted(permission: String) = ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+
+    // Location only reveals the Wi-Fi network's name; if it's refused, the name just isn't shown.
+    val askForLocation = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        viewModel.refreshNetwork()
+    }
+    LaunchedEffect(Unit) {
+        if (!granted(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            askForLocation.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+        }
+    }
+    // After the microphone is allowed, the next hold talks.
     val askForMicrophone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
-    val onTalk: (Boolean) -> Unit = { on ->
-        val allowed = ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        if (on && !allowed) askForMicrophone.launch(Manifest.permission.RECORD_AUDIO) else viewModel.setTalking(on)
-    }
-    if (state.onCall) {
-        CallScreen(
-            state,
-            onTalk = onTalk,
-            onSignal = viewModel::setLocalSignal,
-            onOneTalkerChanged = viewModel::setOneTalkerAtATime,
-            onLeave = viewModel::leave,
-        )
-    } else {
-        StartScreen(
-            state,
-            joinCode = remember(state.channel) { viewModel.joinCode(state.channel) },
-            onNameChanged = viewModel::setName,
-            onChannelChanged = viewModel::setChannel,
-            onStart = viewModel::start,
-        )
-    }
-}
-
-@Composable
-fun StartScreen(
-    state: WalkieViewModel.State,
-    joinCode: String?,
-    onNameChanged: (String) -> Unit,
-    onChannelChanged: (Int) -> Unit,
-    onStart: (joinText: String) -> Unit,
-) {
-    var joinText by rememberSaveable { mutableStateOf("") }
-
-    Column(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        Text("Wi-fi Walkie", style = MaterialTheme.typography.headlineMedium)
-        OutlinedTextField(
-            value = state.name,
-            onValueChange = onNameChanged,
-            label = { Text("Your name") },
-            singleLine = true,
-            supportingText = { Text("${state.name.length}/${Names.MAX_LENGTH}") },
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Text("Channel", style = MaterialTheme.typography.titleMedium)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            FilledTonalButton(onClick = { onChannelChanged(wrap(state.channel - 1)) }) { Text("−", fontSize = 24.sp) }
-            Text(
-                "${state.channel}",
-                fontSize = 48.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.width(96.dp),
-                textAlign = TextAlign.Center,
-            )
-            FilledTonalButton(onClick = { onChannelChanged(wrap(state.channel + 1)) }) { Text("+", fontSize = 24.sp) }
+    val onPress: (Boolean) -> Unit = { down ->
+        if (down && !state.morseMode && !granted(Manifest.permission.RECORD_AUDIO)) {
+            askForMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+        } else {
+            viewModel.setPressed(down)
         }
-        Text(
-            "Your join code: ${joinCode ?: "none (not on a network)"}",
-            fontFamily = FontFamily.Monospace,
-            style = MaterialTheme.typography.bodyLarge,
-        )
-        Text(
-            "Others on this Wi-Fi find you automatically. If they can't, read them your join code.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-
-        OutlinedTextField(
-            value = joinText,
-            onValueChange = { joinText = it },
-            label = { Text("Join with a code (optional)") },
-            placeholder = { Text("KQM-TRB-XAZ") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, keyboardType = KeyboardType.Ascii),
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(onClick = { onStart(joinText) }, modifier = Modifier.fillMaxWidth()) {
-            Text(if (joinText.isBlank()) "Go to channel ${state.channel}" else "Join")
-        }
-        if (state.error != null) Text(state.error, color = MaterialTheme.colorScheme.error)
     }
-}
 
-@Composable
-fun CallScreen(
-    state: WalkieViewModel.State,
-    onTalk: (Boolean) -> Unit,
-    onSignal: (Boolean) -> Unit,
-    onOneTalkerChanged: (Boolean) -> Unit,
-    onLeave: () -> Unit,
-) {
-    // The whole screen turns white while anyone sends Morse.
-    val anyoneKeying = state.keyingPeers.isNotEmpty()
-    val background = if (anyoneKeying) Color.White else Color(0xFF121212)
-    val foreground = if (anyoneKeying) Color.Black else Color.White
-
-    BackHandler(onBack = onLeave)
+    var dialog by rememberSaveable { mutableStateOf<String?>(null) }
+    var historyOf by rememberSaveable { mutableStateOf<Int?>(null) }
     KeepScreenOn()
 
     Column(
-        modifier = Modifier.fillMaxSize().background(background).safeDrawingPadding().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Channel ${state.channel}", color = foreground, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
-            OutlinedButton(onClick = onLeave) { Text("Leave", color = foreground) }
-        }
+        Text("Wi-Fi Walkie", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
 
-        val talkers = namesOf(state.peers, state.talkingPeers)
-        when {
-            state.peers.isEmpty() -> Text("Waiting for others on this channel…", color = foreground)
-            talkers != null -> Text(
-                "$talkers TALKING",
-                color = Color.Black,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(PEER_TALKING_COLOR).padding(horizontal = 12.dp, vertical = 4.dp),
-            )
-            else -> Text("${state.peers.size} here", color = foreground)
-        }
-        PeerList(state, foreground, Modifier.heightIn(max = 140.dp))
+        Header(state, onRename = { dialog = RENAME }, onJoinCode = { dialog = JOIN })
 
-        HoldArea(
-            text = when {
-                state.talking -> "TALKING…"
-                state.talkBlocked -> "WAIT, SOMEONE'S TALKING"
-                else -> "HOLD TO TALK"
-            },
-            color = when {
-                state.talking -> Color(0xFF2E7D32)
-                state.talkBlocked -> Color(0xFF616161)
-                else -> Color(0xFF43A047)
-            },
-            onHold = onTalk,
-            modifier = Modifier.weight(2f),
-        )
-        HoldArea(
-            text = if (state.localOn) "SENDING…" else "HOLD FOR MORSE",
-            color = if (state.localOn) Color(0xFFE0943A) else Color(0xFF3F89CA),
-            onHold = onSignal,
-            modifier = Modifier.weight(1f),
-        )
-        if (state.morseLines.isNotEmpty()) {
-            Column {
-                for (line in state.morseLines) Text(line, color = foreground, fontFamily = FontFamily.Monospace, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Tuner(state, onSettings = { dialog = SETTINGS }, onChannel = viewModel::setChannel)
+
+        if (state.connected) {
+            PushToTalk(state, onPress = onPress, onMorseMode = viewModel::setMorseMode, modifier = Modifier.fillMaxWidth().height(200.dp))
+        } else {
+            Box(Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.TopCenter) {
+                Button(onClick = viewModel::connect, modifier = Modifier.padding(top = 24.dp)) { Text("Connect") }
             }
         }
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("One talker at a time", color = foreground, modifier = Modifier.weight(1f))
-            Switch(checked = state.oneTalkerAtATime, onCheckedChange = onOneTalkerChanged)
-        }
-        if (state.error != null) Text(state.error, color = MaterialTheme.colorScheme.error)
+        state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+
+        Peers(state, onOpen = { historyOf = it }, onToggleMute = viewModel::toggleMute, modifier = Modifier.weight(1f))
+    }
+
+    when (dialog) {
+        RENAME -> RenameDialog(state.name, onSave = { viewModel.rename(it); dialog = null }, onDismiss = { dialog = null })
+        JOIN -> JoinCodeDialog(state, onJoin = viewModel::join, onDismiss = { dialog = null })
+        SETTINGS -> SettingsDialog(
+            state,
+            onOneTalker = viewModel::setOneTalkerAtATime,
+            onConnection = {
+                if (state.connected) viewModel.disconnect() else viewModel.connect()
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+    }
+    historyOf?.let { id ->
+        val name = state.peers.firstOrNull { it.id == id }?.name ?: "Someone"
+        HistoryDialog(name, viewModel.morseHistory(id), onDismiss = { historyOf = null })
     }
 }
 
-/** Everyone else on the channel: a light for talking or Morse, the name, and the ping. */
+/**
+ * Callsign, with the network name under it when it's known, and the Join Code
+ * button on the right: two lines tall beside both, or one line beside the callsign.
+ */
 @Composable
-private fun PeerList(state: WalkieViewModel.State, foreground: Color, modifier: Modifier = Modifier) {
-    Column(modifier = modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        for (peer in state.peers) {
+private fun Header(state: WalkieState, onRename: () -> Unit, onJoinCode: () -> Unit) {
+    val network = state.networkName
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val (dot, dotColor) = when (peer.id) {
-                    in state.talkingPeers -> "●" to Color(0xFF43A047)
-                    in state.keyingPeers -> "●" to Color(0xFF3F89CA)
-                    else -> "○" to Color(0xFF9E9E9E)
+                Text("Callsign:", style = MaterialTheme.typography.titleMedium)
+                Spacer(Modifier.width(10.dp))
+                OutlinedButton(onClick = onRename) {
+                    Text(state.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(dot, color = dotColor, fontSize = 18.sp)
-                Spacer(Modifier.width(8.dp))
+            }
+            if (network != null) {
                 Text(
-                    peer.name.ifBlank { "…" },
-                    color = foreground,
-                    fontWeight = FontWeight.Bold,
+                    "Network: $network",
+                    color = Color.Gray,
+                    style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
                 )
-                peer.pingMs?.let { Text("$it ms", color = Color(0xFF9E9E9E)) }
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        FilledTonalButton(onClick = onJoinCode, shape = RoundedCornerShape(12.dp)) {
+            Text(if (network != null) "Join\nCode" else "Join Code", textAlign = TextAlign.Center)
+        }
+    }
+}
+
+/** Settings on the left, the big channel number, and + / − stacked on the right. Greyed while disconnected. */
+@Composable
+private fun Tuner(state: WalkieState, onSettings: () -> Unit, onChannel: (Int) -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+        FilledTonalButton(onClick = onSettings, modifier = Modifier.size(64.dp, 112.dp), shape = RoundedCornerShape(16.dp)) {
+            Text("⚙", fontSize = 26.sp)
+        }
+        Text(
+            "${state.channel}",
+            fontSize = 88.sp,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            color = if (state.connected) Color.White else Color(0xFF5A5A5A),
+            modifier = Modifier.weight(1f),
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilledTonalButton(onClick = { onChannel(state.channel % Channels.COUNT + 1) }, modifier = Modifier.size(64.dp, 52.dp)) {
+                Text("+", fontSize = 22.sp)
+            }
+            FilledTonalButton(onClick = { onChannel((state.channel + Channels.COUNT - 2) % Channels.COUNT + 1) }, modifier = Modifier.size(64.dp, 52.dp)) {
+                Text("−", fontSize = 22.sp)
             }
         }
     }
 }
 
-/** A big button that reports true when a finger goes down on it and false when it lifts. */
+/** The big push-to-talk button, with the Talk/Morse switch in its top-left corner. */
 @Composable
-private fun HoldArea(text: String, color: Color, onHold: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    val currentOnHold by rememberUpdatedState(onHold)
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
-            .background(color)
-            .pointerInput(Unit) {
+private fun PushToTalk(state: WalkieState, onPress: (Boolean) -> Unit, onMorseMode: (Boolean) -> Unit, modifier: Modifier) {
+    val currentOnPress by rememberUpdatedState(onPress)
+    val color = when {
+        state.morseMode && state.pressing -> Color(0xFFE0943A)
+        state.morseMode -> Color(0xFF3F89CA)
+        state.pressing -> Color(0xFF2E7D32)
+        state.talkBlocked -> Color(0xFF616161)
+        else -> Color(0xFF43A047)
+    }
+    val text = when {
+        state.morseMode && state.pressing -> "SENDING…"
+        state.morseMode -> "HOLD FOR MORSE"
+        state.pressing -> "TALKING…"
+        state.talkBlocked -> "WAIT, SOMEONE'S TALKING"
+        else -> "HOLD TO TALK"
+    }
+    // The switch is a sibling drawn on top, so touching it never presses the button.
+    Box(modifier.clip(RoundedCornerShape(24.dp)).background(color)) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier.fillMaxSize().pointerInput(Unit) {
                 detectTapGestures(onPress = {
-                    currentOnHold(true)
+                    currentOnPress(true)
                     tryAwaitRelease()
-                    currentOnHold(false)
+                    currentOnPress(false)
                 })
             },
+        ) {
+            Text(text, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        }
+        FilterChip(
+            selected = state.morseMode,
+            onClick = { onMorseMode(!state.morseMode) },
+            label = { Text("Morse") },
+            modifier = Modifier.align(Alignment.TopStart).padding(10.dp),
+        )
+    }
+}
+
+@Composable
+private fun Peers(state: WalkieState, onOpen: (Int) -> Unit, onToggleMute: (Int) -> Unit, modifier: Modifier) {
+    Column(modifier) {
+        Text(
+            if (state.connected) "On this channel (${state.peers.size})" else "Not connected",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+        )
+        if (state.suggestJoinCode) {
+            Text(
+                "Nobody here yet. If others are on this channel but don't show up, the network may be blocking " +
+                    "automatic discovery: use Join Code to connect directly.",
+                color = Color.Gray,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+        }
+        LazyColumn {
+            items(state.peers, key = { it.id }) { peer ->
+                PeerCard(peer, onOpen = { onOpen(peer.id) }, onToggleMute = { onToggleMute(peer.id) })
+                HorizontalDivider(color = Color(0xFF333333))
+            }
+        }
+    }
+}
+
+/** Name (lit while keying), their current Morse (newest end shown), muted mark and ping. Tap: history. Hold: mute. */
+@Composable
+private fun PeerCard(peer: PeerView, onOpen: () -> Unit, onToggleMute: () -> Unit) {
+    val haptics = LocalHapticFeedback.current
+    val currentOnOpen by rememberUpdatedState(onOpen)
+    val currentOnToggleMute by rememberUpdatedState(onToggleMute)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = { currentOnOpen() },
+                    onLongPress = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        currentOnToggleMute()
+                    },
+                )
+            }
+            .padding(vertical = 10.dp),
     ) {
-        Text(text, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(8.dp))
+        Text(if (peer.talking) "●" else "○", color = if (peer.talking) Color(0xFF66BB6A) else Color.Gray, fontSize = 16.sp)
+        Text(
+            peer.name.ifBlank { "…" },
+            fontWeight = FontWeight.Bold,
+            color = if (peer.keying) Color.White else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(if (peer.keying) Color(0xFF1565C0) else Color.Transparent)
+                .padding(horizontal = 6.dp, vertical = 2.dp),
+        )
+        Text(
+            peer.morse,
+            color = Color(0xFF64B5F6),
+            fontFamily = FontFamily.Monospace,
+            maxLines = 1,
+            overflow = TextOverflow.StartEllipsis,
+            modifier = Modifier.weight(1f),
+        )
+        if (peer.muted) Text("muted", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+        peer.pingMs?.let { Text("$it ms", color = Color.Gray, style = MaterialTheme.typography.bodySmall) }
     }
 }
 
-/** "Alice and Bob", or null if nobody in [ids] is here. */
-private fun namesOf(peers: List<PeerInfo>, ids: Set<Int>): String? {
-    val names = peers.filter { it.id in ids }.map { it.name.ifBlank { "Someone" } }
-    return when (names.size) {
-        0 -> null
-        1 -> names[0]
-        else -> names.dropLast(1).joinToString(", ") + " and " + names.last()
-    }
+@Composable
+private fun RenameDialog(current: String, onSave: (String) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf(current) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Change callsign") },
+        text = {
+            OutlinedTextField(
+                value = text,
+                onValueChange = { text = it.take(Names.MAX_LENGTH) },
+                singleLine = true,
+                supportingText = { Text("${text.length}/${Names.MAX_LENGTH}") },
+            )
+        },
+        confirmButton = { TextButton(onClick = { onSave(text) }, enabled = Names.clean(text).isNotEmpty()) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
-/** Channels go round: down from the first is the last. */
-private fun wrap(channel: Int): Int = when {
-    channel < Channels.FIRST -> Channels.LAST
-    channel > Channels.LAST -> Channels.FIRST
-    else -> channel
+@Composable
+private fun JoinCodeDialog(state: WalkieState, onJoin: (String) -> JoinCode.Result, onDismiss: () -> Unit) {
+    var code by rememberSaveable { mutableStateOf("") }
+    var problem by rememberSaveable { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Join Code") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("Your join code for channel ${state.channel}:")
+                Text(state.joinCode ?: "none (not on a network)", fontFamily = FontFamily.Monospace, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                Text("Have someone else's code? Enter it to join them:")
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it; problem = null },
+                    placeholder = { Text("KQM-TRB-XAZ") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                    isError = problem != null,
+                    supportingText = problem?.let { message -> { Text(message) } },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                when (onJoin(code)) {
+                    is JoinCode.Result.Valid -> onDismiss()
+                    JoinCode.Result.Typo -> problem = "That code has a typo. Check each letter."
+                    JoinCode.Result.Invalid -> problem = "That isn't a join code."
+                }
+            }, enabled = code.isNotBlank()) { Text("Join") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
 }
 
-private val PEER_TALKING_COLOR = Color(0xFFA5D6A7)
+@Composable
+private fun SettingsDialog(state: WalkieState, onOneTalker: (Boolean) -> Unit, onConnection: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Settings") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("One talker at a time")
+                        Text("Hear only whoever started first", color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Switch(checked = state.oneTalkerAtATime, onCheckedChange = onOneTalker)
+                }
+                OutlinedButton(onClick = onConnection, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (state.connected) "Disconnect" else "Connect")
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
 
-/** Keeps the display on while this screen is showing, so a long conversation isn't interrupted. */
+@Composable
+private fun HistoryDialog(name: String, history: List<String>, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Morse from $name") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (history.isEmpty()) Text("Nothing yet.")
+                for (message in history) Text(message, fontFamily = FontFamily.Monospace)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Close") } },
+    )
+}
+
+/** Keeps the display on while the app is open, so a conversation isn't interrupted. */
 @Composable
 private fun KeepScreenOn() {
     val view = LocalView.current
@@ -301,3 +415,7 @@ private fun KeepScreenOn() {
         onDispose { view.keepScreenOn = false }
     }
 }
+
+private const val RENAME = "rename"
+private const val JOIN = "join"
+private const val SETTINGS = "settings"

@@ -1,38 +1,36 @@
 package wifiwalkie.desktop.ui
 
 import java.awt.BorderLayout
+import java.awt.Dimension
 import java.awt.Font
+import java.awt.GridLayout
 import javax.swing.BorderFactory
 import javax.swing.JLabel
 import javax.swing.JPanel
-import javax.swing.JScrollPane
-import javax.swing.JTable
-import javax.swing.table.DefaultTableModel
 
-/** Compact reference table for letters and digits in International Morse. */
+/** A narrow reference column of the letters and digits in International Morse. */
 class MorseGuide : JPanel(BorderLayout(0, 6)) {
     init {
-        border = BorderFactory.createTitledBorder("Morse guide")
-        val title = JLabel("Dots are short •   Dashes are long —")
-        title.font = title.font.deriveFont(Font.PLAIN, 12f)
-        add(title, BorderLayout.NORTH)
-        val rows = arrayOf(
-            arrayOf("A  .-", "B  -...", "C  -.-.", "D  -..", "E  .", "F  ..-."),
-            arrayOf("G  --.", "H  ....", "I  ..", "J  .---", "K  -.-", "L  .-.."),
-            arrayOf("M  --", "N  -.", "O  ---", "P  .--.", "Q  --.-", "R  .-."),
-            arrayOf("S  ...", "T  -", "U  ..-", "V  ...-", "W  .--", "X  -..-"),
-            arrayOf("Y  -.--", "Z  --..", "0  -----", "1  .----", "2  ..---", "3  ...--"),
-            arrayOf("4  ....-", "5  .....", "6  -....", "7  --...", "8  ---..", "9  ----.")
+        border = BorderFactory.createCompoundBorder(
+            BorderFactory.createTitledBorder("Morse code"),
+            BorderFactory.createEmptyBorder(2, 6, 6, 6),
         )
-        val model = object : DefaultTableModel(rows, arrayOf("", "", "", "", "", "")) {
-            override fun isCellEditable(row: Int, column: Int) = false
+        val note = JLabel("<html>Short press: dot •<br>Long press: dash —</html>")
+        note.font = note.font.deriveFont(Font.PLAIN, 12f)
+        add(note, BorderLayout.NORTH)
+
+        val codes = listOf(
+            "A .-", "B -...", "C -.-.", "D -..", "E .", "F ..-.", "G --.", "H ....", "I ..",
+            "J .---", "K -.-", "L .-..", "M --", "N -.", "O ---", "P .--.", "Q --.-", "R .-.",
+            "S ...", "T -", "U ..-", "V ...-", "W .--", "X -..-", "Y -.--", "Z --..",
+            "0 -----", "1 .----", "2 ..---", "3 ...--", "4 ....-", "5 .....", "6 -....", "7 --...", "8 ---..", "9 ----.",
+        )
+        val grid = JPanel(GridLayout(0, 2, 10, 2))
+        val mono = Font(Font.MONOSPACED, Font.PLAIN, 14)
+        for (code in codes) {
+            grid.add(JLabel(code).apply { font = mono })
         }
-        val table = JTable(model).apply {
-            tableHeader = null
-            rowHeight = 24
-            setShowGrid(false)
-            setBackground(background)
-        }
-        add(JScrollPane(table), BorderLayout.CENTER)
+        add(grid, BorderLayout.CENTER)
+        preferredSize = Dimension(200, 0)
     }
 }
