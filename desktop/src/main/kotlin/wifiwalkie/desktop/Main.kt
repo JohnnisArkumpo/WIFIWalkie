@@ -12,6 +12,7 @@ import wifiwalkie.desktop.ui.Look
 
 fun main(args: Array<String>) {
     if (args.isNotEmpty()) fail("Usage: wifi-walkie (no options)")
+    LinuxScaling.apply()   // before any window code
     if (GraphicsEnvironment.isHeadless()) fail("This program needs a desktop to open its window.")
 
     println("Wi-Fi Walkie: opening the window. Close it or press Ctrl+C to leave.")
